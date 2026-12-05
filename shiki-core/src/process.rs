@@ -82,11 +82,12 @@ pub fn run_with_timeout(command: &mut Command, timeout: Duration) -> CommandOutc
 /// Whether an SSH key/agent is available at all — checked before offering
 /// the new-notebook wizard's SSH source kind, purely advisory (still lets
 /// the user proceed either way, just warns if nothing was found). Checks
-/// `SSH_AUTH_SOCK` (an agent is loaded — the codepath `git.rs::build_callbacks`
-/// actually tries first, via `Cred::ssh_key_from_agent`) or a handful of the
-/// most common default key file names under `~/.ssh`, since a key can exist
-/// without an agent running (git2 falls back to the credential helper, which
-/// only helps for HTTPS remotes, not these SSH-file-only ones).
+/// `SSH_AUTH_SOCK` (an agent is loaded — `git.rs::build_callbacks` tries it
+/// first, via `Cred::ssh_key_from_agent`) or a handful of the most common
+/// default key file names under `~/.ssh`, since a key can exist without an
+/// agent running (`build_callbacks` also tries those key files directly, and
+/// honours `~/.ssh/config` via `ssh -G`; the git credential helper only
+/// helps for HTTPS remotes).
 #[cfg(feature = "home-dir-expand")]
 pub fn ssh_agent_or_key_available() -> bool {
     if std::env::var_os("SSH_AUTH_SOCK").is_some() {
