@@ -94,7 +94,7 @@ png = "0.18"
 # encrypt = true`. Pure-Rust, no system libsodium/openssl dependency. The
 # `armor` feature is required for ASCII-armored output (so ciphertext still
 # reads as text to git, not a binary blob).
-age = { version = "0.12", features = ["armor"] }
+age = { version = "0.13", features = ["armor"] }
 # Not used directly anywhere — pulled in transitively via `age`'s crypto
 # stack (rand_core -> crypto-bigint/crypto-common -> age). Declared here
 # purely so Cargo's feature unification turns on its `js` feature crate-
@@ -105,6 +105,12 @@ age = { version = "0.12", features = ["armor"] }
 # under `target_arch = "wasm32"` + `target_os = "unknown"`, so this is a
 # no-op on every native target shiki already ships for.
 getrandom = { version = "0.2", features = ["js"] }
+# Same story for `age` 0.13's `rand` 0.10 -> `getrandom` 0.4: its wasm
+# backend is gated behind `wasm_js`, and without this crate-wide feature
+# unification `cargo check --target wasm32-unknown-unknown` fails with
+# "The wasm32/64-unknown-unknown are not supported by default". The alias
+# keeps it separate from the `getrandom` 0.2 that `ring`/rustls still pull.
+getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 # SHA-256 for `voice::ensure_model`'s download-integrity check against the
 # hash Hugging Face publishes for each whisper model (its git-lfs pointer).
 sha2 = "0.11"

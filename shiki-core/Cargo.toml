@@ -32,6 +32,7 @@ pulldown-cmark.workspace = true
 comrak.workspace = true
 age.workspace = true
 getrandom.workspace = true
+getrandom04.workspace = true
 sha2.workspace = true
 libc = { workspace = true, optional = true }
 directories = { workspace = true, optional = true }
