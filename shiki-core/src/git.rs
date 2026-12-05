@@ -47,34 +47,266 @@ pub fn file_statuses(path: &Path) -> Result<HashMap<PathBuf, FileGitStatus>> {
     Ok(map)
 }
 
-/// Builds a credentials callback that actually works for more than SSH.
+/// One SSH credential source we can hand to libgit2. libgit2/libssh2 does
+/// *not* read `~/.ssh/config` or the default `~/.ssh/id_*` files the way
+/// OpenSSH does — it only uses what the credentials callback returns. So we
+/// build an ordered list of sources (agent first, then each key file) for
+/// each plausible username and try them one at a time.
+enum SshCredentialSource {
+    Agent { user: String },
+    Key { user: String, private: PathBuf },
+}
+
+/// Extracts `(user, host)` from an SSH remote URL, so we can ask OpenSSH for
+/// the *effective* config (`ssh -G <host>`) instead of guessing. Handles both
+/// `ssh://[user@]host[:port]/…` and scp-style `[user@]host:path`. `https://`
+/// and local paths return `None` — they have no SSH identity to resolve.
+fn ssh_target(url: &str) -> Option<(Option<String>, String)> {
+    if let Some(rest) = url.strip_prefix("ssh://") {
+        let authority = rest.split('/').next().unwrap_or(rest);
+        let (user, hostport) = match authority.rsplit_once('@') {
+            Some((u, h)) => (Some(u.to_string()), h),
+            None => (None, authority),
+        };
+        let host = if let Some(end) = hostport.find(']') {
+            hostport[..=end].to_string()
+        } else {
+            hostport.split(':').next().unwrap_or(hostport).to_string()
+        };
+        return valid_ssh_host(&host).then_some((user, host));
+    }
+    if url.contains("://") {
+        return None;
+    }
+    // scp-style: `git@host:path` or just `host:path` (as in issue #127).
+    // Reject a single-letter prefix — that's a Windows drive (`C:\…`), not
+    // an SSH host.
+    let colon = url.find(':')?;
+    let before = &url[..colon];
+    if before.len() <= 1 {
+        return None;
+    }
+    let (user, host) = match before.rsplit_once('@') {
+        Some((u, h)) => (Some(u.to_string()), h),
+        None => (None, before),
+    };
+    valid_ssh_host(host).then_some((user, host.to_string()))
+}
+
+fn valid_ssh_host(host: &str) -> bool {
+    !host.is_empty()
+        && (host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            || (host.starts_with('[') && host.ends_with(']')))
+}
+
+fn push_unique(list: &mut Vec<String>, value: String) {
+    if !value.is_empty() && !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+/// Username to answer a bare `USERNAME` credential request with: the URL's
+/// own user when it has one, otherwise the first SSH user we resolved
+/// (from `ssh -G`/`$USER`/`"git"`). Returning `None` here makes libgit2
+/// abort with "authentication required but no callback set" for URLs like
+/// `ssh://host/path` — the shape in issue #127.
+fn username_for_credentials<'a>(
+    username_from_url: Option<&'a str>,
+    default_user: &'a str,
+) -> &'a str {
+    username_from_url.unwrap_or(default_user)
+}
+
+/// Resolves the home directory without forcing a new dependency: uses
+/// `directories` when the `home-dir-expand` feature is on (as it is for every
+/// native consumer), otherwise the standard Unix/Windows environment vars.
+fn ssh_home_dir() -> Option<PathBuf> {
+    #[cfg(feature = "home-dir-expand")]
+    if let Some(home) = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf()) {
+        return Some(home);
+    }
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+}
+
+/// Expands the `~/.ssh/...` paths OpenSSH prints from `ssh -G`. Keeps this
+/// local so `git.rs` behaves the same whether `home-dir-expand` is enabled
+/// or not.
+fn expand_ssh_path(raw: &str) -> Option<PathBuf> {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        return ssh_home_dir().map(|home| home.join(rest));
+    }
+    if raw == "~" {
+        return ssh_home_dir();
+    }
+    let path = PathBuf::from(raw);
+    path.is_absolute().then_some(path)
+}
+
+/// Runs `ssh -G <host>` — purely local config expansion, no connection —
+/// and returns its stdout. Absent/failing `ssh` just means we fall back to
+/// the default key files below.
+fn run_ssh_g(host: &str) -> Option<String> {
+    if !crate::process::on_path("ssh") {
+        return None;
+    }
+    let output = std::process::Command::new("ssh")
+        .args(["-G", host])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Parses the two `ssh -G` lines we care about: `user` and `identityfile`
+/// (OpenSSH prints one `identityfile` per configured/default key, with `~`
+/// unexpanded).
+fn parse_ssh_g(output: &str) -> (Option<String>, Vec<PathBuf>) {
+    let mut user = None;
+    let mut files = Vec::new();
+    for line in output.lines() {
+        let mut parts = line.splitn(2, ' ');
+        let key = parts.next().unwrap_or("");
+        let value = parts.next().unwrap_or("").trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key {
+            "user" if user.is_none() => user = Some(value.to_string()),
+            "identityfile" => {
+                if let Some(path) = expand_ssh_path(value) {
+                    files.push(path);
+                }
+            }
+            _ => {}
+        }
+    }
+    (user, files)
+}
+
+/// All SSH identities worth trying for `url`: the user from the URL, the one
+/// from `ssh -G`, `"git"` (for GitLab/GitHub repos whose URL omits `git@`),
+/// and the current `$USER`. Identity files come from `ssh -G` or, if `ssh`
+/// isn't available, the usual `~/.ssh/id_*` names. Nonexistent files are
+/// dropped so we don't burn auth attempts on them.
+fn ssh_identities(url: &str) -> (Vec<String>, Vec<PathBuf>) {
+    let mut users = Vec::new();
+    let mut files = Vec::new();
+
+    if let Some((url_user, host)) = ssh_target(url) {
+        if let Some(user) = url_user {
+            push_unique(&mut users, user);
+        }
+        if let Some(output) = run_ssh_g(&host) {
+            let (config_user, config_files) = parse_ssh_g(&output);
+            if let Some(user) = config_user {
+                push_unique(&mut users, user);
+            }
+            files = config_files;
+        }
+    }
+
+    if files.is_empty() {
+        if let Some(home) = ssh_home_dir() {
+            let dir = home.join(".ssh");
+            for name in ["id_ed25519", "id_rsa", "id_ecdsa", "id_dsa"] {
+                let path = dir.join(name);
+                if path.is_file() {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.retain(|path| path.is_file());
+
+    push_unique(&mut users, "git".to_string());
+    if let Ok(current) = std::env::var("USER") {
+        push_unique(&mut users, current);
+    }
+    if users.is_empty() {
+        users.push("git".to_string());
+    }
+    (users, files)
+}
+
+/// Builds a credentials callback that works for SSH as well as HTTPS.
 ///
-/// The previous version unconditionally called `Cred::ssh_key_from_agent`,
-/// which is meaningless for an `https://` remote — libgit2 would report that
-/// as a generic "authentication required but no callback" failure, not a
-/// clear "wrong credential type" error. This tries, in order: the SSH agent
-/// (only when the server actually offered `SSH_KEY`), then the *system*
-/// git credential helper (`Cred::credential_helper`) — which reuses whatever
-/// the user's own `git`/`gh` already has stored (macOS Keychain, Windows
-/// Credential Manager, libsecret, a cached PAT, …), so if plain `git clone`
-/// works in their shell without prompting, this does too — then finally
-/// anonymous access (works for public repos over HTTPS). A capped attempt
-/// counter avoids looping forever if the server keeps rejecting every kind.
-fn build_callbacks<'a>() -> RemoteCallbacks<'a> {
+/// SSH: libgit2/libssh2 never reads `~/.ssh/config` or the default key files,
+/// so we resolve them through `ssh -G` and try the SSH agent first, then each
+/// identity file (with each plausible username), instead of giving up when
+/// the agent has no key — the bug behind issue #127.
+///
+/// HTTPS: the system git credential helper (Keychain, Credential Manager,
+/// libsecret, a cached PAT, …), then anonymous access for public repos.
+///
+/// A capped attempt counter still avoids looping forever when the server
+/// rejects every credential we offer.
+fn build_callbacks<'a>(url: &str) -> RemoteCallbacks<'a> {
     let attempts = Cell::new(0u32);
+    let (users, files) = ssh_identities(url);
+    // libgit2 asks for a bare `USERNAME` first when the remote URL has none
+    // (e.g. `ssh://host/path`, the issue #127 shape). Answer with the first
+    // resolved user instead of falling through to `Cred::default()`, which
+    // libgit2 reports as "authentication required but no callback set".
+    let default_user = users.first().cloned().unwrap_or_else(|| "git".to_string());
+    let mut sources = Vec::new();
+    for user in &users {
+        sources.push(SshCredentialSource::Agent { user: user.clone() });
+        for private in &files {
+            sources.push(SshCredentialSource::Key {
+                user: user.clone(),
+                private: private.clone(),
+            });
+        }
+    }
+    // OpenSSH servers default to `MaxAuthTries 6`: offering more credentials
+    // than that just gets the connection dropped before the later ones are
+    // ever tried. Keep the list to what a normal `ssh` client would offer.
+    const MAX_SSH_CREDENTIALS: usize = 6;
+    sources.truncate(MAX_SSH_CREDENTIALS);
+    let attempt_limit = (sources.len() + 5).max(10) as u32;
+    let ssh_index = Cell::new(0usize);
+
     let mut callbacks = RemoteCallbacks::new();
     callbacks.credentials(move |url, username_from_url, allowed| {
         let tries = attempts.get();
         attempts.set(tries + 1);
-        if tries >= 5 {
+        if tries >= attempt_limit {
             return Err(git2::Error::from_str(
                 "too many failed authentication attempts",
             ));
         }
 
         if allowed.contains(CredentialType::SSH_KEY) {
-            if let Ok(cred) = Cred::ssh_key_from_agent(username_from_url.unwrap_or("git")) {
-                return Ok(cred);
+            // An explicit user in the URL always wins; keep it first even if
+            // our precomputed list ordered another user ahead of it.
+            while ssh_index.get() < sources.len() {
+                let index = ssh_index.get();
+                ssh_index.set(index + 1);
+                let source = &sources[index];
+                let user = match source {
+                    SshCredentialSource::Agent { user } => user,
+                    SshCredentialSource::Key { user, .. } => user,
+                };
+                if let Some(wanted) = username_from_url {
+                    if user != wanted {
+                        continue;
+                    }
+                }
+                let cred = match source {
+                    SshCredentialSource::Agent { user } => Cred::ssh_key_from_agent(user).ok(),
+                    SshCredentialSource::Key { user, private } => {
+                        Cred::ssh_key(user, None, private, None).ok()
+                    }
+                };
+                if let Some(cred) = cred {
+                    return Ok(cred);
+                }
             }
         }
         if allowed.contains(CredentialType::USER_PASS_PLAINTEXT)
@@ -87,9 +319,7 @@ fn build_callbacks<'a>() -> RemoteCallbacks<'a> {
             }
         }
         if allowed.contains(CredentialType::USERNAME) {
-            if let Some(user) = username_from_url {
-                return Cred::username(user);
-            }
+            return Cred::username(username_for_credentials(username_from_url, &default_user));
         }
         Cred::default()
     });
@@ -235,8 +465,8 @@ pub fn diff_summary(path: &Path) -> Result<String> {
 
 /// Pushes the current branch (whatever `HEAD` actually points at) to
 /// `remote`, creating/updating a same-named branch there. Authenticates via
-/// SSH agent (for `git@…` remotes) or the system git credential store (for
-/// `https://…` remotes).
+/// the SSH agent or key files resolved from `~/.ssh/config` (for SSH
+/// remotes) or the system git credential store (for `https://…` remotes).
 ///
 /// Deliberately does *not* take a configured branch name: `pull` already
 /// falls back to whatever branch the remote actually uses (e.g. `master`
@@ -260,9 +490,10 @@ pub fn push(path: &Path, remote: &str) -> Result<()> {
         .map_err(|_| Error::Git(git2::Error::from_str("HEAD is not on a branch")))?
         .to_string();
     let mut remote_ref = repo.find_remote(remote)?;
+    let remote_url = remote_ref.url().unwrap_or("").to_string();
 
     let rejected = std::cell::RefCell::new(None::<String>);
-    let mut callbacks = build_callbacks();
+    let mut callbacks = build_callbacks(&remote_url);
     callbacks.push_update_reference(|refname, status| {
         if let Some(message) = status {
             *rejected.borrow_mut() = Some(format!("{refname}: {message}"));
@@ -551,8 +782,9 @@ pub fn abort_merge(path: &Path) -> Result<()> {
 pub fn pull(path: &Path, remote: &str, branch: &str) -> Result<PullOutcome> {
     let repo = Repository::open(path)?;
     let mut remote_ref = repo.find_remote(remote)?;
+    let remote_url = remote_ref.url().unwrap_or("").to_string();
     let mut opts = git2::FetchOptions::new();
-    opts.remote_callbacks(build_callbacks());
+    opts.remote_callbacks(build_callbacks(&remote_url));
     // Tags aren't needed for a note-taking pull, and following them adds
     // extra lines to FETCH_HEAD, making the FETCH_HEAD-corruption issue
     // below more likely to trigger.
@@ -1017,6 +1249,53 @@ impl crate::vcs::VcsPort for NativeVcs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_target_parses_scp_and_ssh_urls() {
+        assert_eq!(
+            ssh_target("git@gitlab.com:group/notes.git"),
+            Some((Some("git".to_string()), "gitlab.com".to_string()))
+        );
+        assert_eq!(
+            ssh_target("gitlab.com:group/notes.git"),
+            Some((None, "gitlab.com".to_string()))
+        );
+        assert_eq!(
+            ssh_target("ssh://git@gitlab.com:2222/group/notes.git"),
+            Some((Some("git".to_string()), "gitlab.com".to_string()))
+        );
+        assert_eq!(ssh_target("https://github.com/user/repo.git"), None);
+        assert_eq!(ssh_target("/home/omar/bare-repos/notes.git"), None);
+        assert_eq!(ssh_target("C:\\repos\\notes.git"), None);
+    }
+
+    #[test]
+    fn parse_ssh_g_reads_user_and_identity_files() {
+        let output = "user git\nhostname gitlab.com\nport 22\n\
+                      identityfile ~/.ssh/id_ed25519\n\
+                      identityfile ~/.ssh/id_rsa\n";
+        let (user, files) = parse_ssh_g(output);
+        assert_eq!(user.as_deref(), Some("git"));
+        assert_eq!(files.len(), 2);
+        assert!(files[0].ends_with("id_ed25519"));
+        assert!(files[1].ends_with("id_rsa"));
+    }
+
+    #[test]
+    fn username_falls_back_to_the_resolved_ssh_user() {
+        assert_eq!(username_for_credentials(Some("git"), "sazar"), "git");
+        assert_eq!(username_for_credentials(None, "sazar"), "sazar");
+    }
+
+    #[test]
+    fn ssh_identities_resolves_without_panicking() {
+        // exercises the real `ssh -G` path on machines that have it, and the
+        // default-key fallback otherwise. Both are allowed to yield an empty
+        // list; the important part is that a remote URL never panics here.
+        let (users, files) = ssh_identities("gitlab.com:group/notes.git");
+        assert!(!users.is_empty());
+        assert!(files.iter().all(|path| path.is_file()));
+    }
 
     #[test]
     fn redacts_https_token_as_bare_userinfo() {
