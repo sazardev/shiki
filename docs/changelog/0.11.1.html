@@ -1,0 +1,172 @@
+<!--
+  Per-version release page template. `scripts/generate_release_pages.py`
+  fills in every {{PLACEHOLDER}} with plain string substitution and writes
+  the result to docs/changelog/0.11.1.html. Paths inside are written
+  relative to that output location (one level under docs/), i.e. `../css/`,
+  `../assets/`, `../index.html` etc. — not relative to this template file.
+
+  Unlike changelog.html (which fetches CHANGELOG.md live via JS so it can
+  never drift, see docs/js/main.js), this page's changelog body is baked in
+  statically at generation time — it has to be, since link-unfurlers (the
+  actual point of this page existing) read the raw HTML and never execute
+  JS, so the og:title/og:description/og:image and the visible content must
+  already be correct in the file as committed.
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="gruvbox-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>shiki v0.11.1 — Release notes</title>
+  <meta name="description" content="The desktop app can open encrypted notebooks. Selecting one prompts for its passphrase, verified against the notebook&#x27;s canary file and held only in the Rust…" />
+  <meta name="keywords" content="shiki changelog, shiki v0.11.1, shiki release notes" />
+  <meta name="author" content="sazardev" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://shiki.sazardev.stream/changelog/0.11.1.html" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://shiki.sazardev.stream/changelog/0.11.1.html" />
+  <meta property="og:site_name" content="shiki" />
+  <meta property="og:title" content="shiki v0.11.1 — Release notes" />
+  <meta property="og:description" content="The desktop app can open encrypted notebooks. Selecting one prompts for its passphrase, verified against the notebook&#x27;s canary file and held only in the Rust…" />
+  <meta property="og:image" content="https://shiki.sazardev.stream/assets/og/0.11.1.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="shiki v0.11.1 — release card" />
+  <meta property="og:locale" content="en_US" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="shiki v0.11.1 — Release notes" />
+  <meta name="twitter:description" content="The desktop app can open encrypted notebooks. Selecting one prompts for its passphrase, verified against the notebook&#x27;s canary file and held only in the Rust…" />
+  <meta name="twitter:image" content="https://shiki.sazardev.stream/assets/og/0.11.1.png" />
+  <meta name="twitter:image:alt" content="shiki v0.11.1 — release card" />
+
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png" />
+  <link rel="alternate" type="application/rss+xml" title="shiki changelog" href="../feed.xml" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="../css/styles.css" />
+  <link rel="stylesheet" href="../css/documentation.css" />
+
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "shiki v0.11.1 — Release notes", "description": "The desktop app can open encrypted notebooks. Selecting one prompts for its passphrase, verified against the notebook's canary file and held only in the Rust…", "image": "https://shiki.sazardev.stream/assets/og/0.11.1.png", "url": "https://shiki.sazardev.stream/changelog/0.11.1.html", "mainEntityOfPage": {"@type": "WebPage", "@id": "https://shiki.sazardev.stream/changelog/0.11.1.html"}, "author": {"@type": "Person", "name": "sazardev", "url": "https://github.com/sazardev"}, "publisher": {"@type": "Organization", "name": "shiki", "logo": {"@type": "ImageObject", "url": "https://shiki.sazardev.stream/assets/favicon-512.png"}}, "datePublished": "2026-12-06", "dateModified": "2026-12-06"}</script>
+</head>
+<body class="doc-page">
+
+  <header class="topbar">
+    <div class="brand"><a href="../index.html" style="color:inherit;text-decoration:none;">shiki (私記)</a><span class="cursor"></span></div>
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="site-nav">☰</button>
+    <nav id="site-nav">
+      <a href="../index.html#themes">Themes</a>
+      <a href="../index.html#features">Features</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../documentation.html">Docs</a>
+      <a href="../changelog.html" class="active">Changelog</a>
+      <a href="../press.html">Press</a>
+      <a href="https://github.com/sazardev/shiki">GitHub</a>
+      <span class="version-chip-wrap" id="version-chip-wrap">
+        <button type="button" class="pill pill-button" id="version-pill" hidden></button>
+        <div class="version-popover" id="version-popover" role="dialog" aria-label="What's new" hidden>
+          <div class="version-popover-header">
+            <strong>What's new</strong>
+            <a href="../changelog.html">Full changelog →</a>
+          </div>
+          <div class="version-popover-body changelog-body" id="version-popover-content">
+            <p class="changelog-loading">Loading changelog…</p>
+          </div>
+        </div>
+      </span>
+    </nav>
+  </header>
+
+  <section class="doc-hero">
+    <div class="container">
+      <span class="eyebrow"><a href="../changelog.html">← Full changelog</a></span>
+      <h1>shiki v0.11.1</h1>
+      <p class="muted" style="max-width: 66ch;">Released 2026-12-06.</p>
+      <div class="release-share-row">
+        <span class="release-share-label">Share:</span>
+        <a class="release-share-link" href="https://twitter.com/intent/tweet?text=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6&amp;url=https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html" target="_blank" rel="noopener">X</a>
+        <a class="release-share-link" href="https://bsky.app/intent/compose?text=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6%20https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html" target="_blank" rel="noopener">Bluesky</a>
+        <a class="release-share-link" href="https://www.reddit.com/submit?url=https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html&amp;title=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6" target="_blank" rel="noopener">Reddit</a>
+        <a class="release-share-link" href="https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html&amp;t=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6" target="_blank" rel="noopener">Hacker News</a>
+        <a class="release-share-link" href="https://wa.me/?text=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6%20https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="release-share-link" href="https://t.me/share/url?url=https%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html&amp;text=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6" target="_blank" rel="noopener">Telegram</a>
+        <a class="release-share-link" href="mailto:?subject=shiki%20v0.11.1%20released&amp;body=shiki%20v0.11.1%3A%20The%20desktop%20app%20can%20open%20encrypted%20notebooks.%20Selecting%20one%20prompts%20for%20its%20passphrase%2C%20verified%20against%20the%20notebook%27s%20canary%20file%20and%20held%20only%20in%20the%20Rust%E2%80%A6%0A%0Ahttps%3A%2F%2Fshiki.sazardev.stream%2Fchangelog%2F0.11.1.html">Email</a>
+        <button type="button" class="copy-btn copy-btn-inline" data-copy-text="🚀 shiki v0.11.1 is out — The desktop app can open encrypted notebooks. Selecting one prompts for its passphrase, verified against the notebook&#x27;s canary file and held only in the Rust…
+
+https://shiki.sazardev.stream/changelog/0.11.1.html
+
+#rustlang #TUI #opensource">Copy announcement</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="container release-layout">
+      <div class="release-shot">
+        <div class="release-shot-frame">
+          <img src="../assets/screenshots/gruvbox-dark.png" alt="shiki v0.11.1, running in a terminal" loading="lazy" />
+        </div>
+      </div>
+      <div class="changelog-body release-notes">
+<h4>Added</h4>
+<ul>
+<li><strong>The desktop app can open encrypted notebooks.</strong> Selecting one prompts for its passphrase, verified against the notebook&#x27;s canary file and held only in the Rust process&#x27;s memory for the session (never sent back to the webview, never logged). Every note command resolves through that cache, and cross-notebook views (search, tasks, queries) skip notebooks that are still locked instead of failing.</li>
+<li><strong>Optional &quot;remember in the system keyring&quot;</strong> on unlock, via libsecret&#x27;s <code>secret-tool</code> (no new Rust dependency), with a &quot;Use system keyring&quot; shortcut and a way to forget a saved passphrase. Real WebAuthn passkeys aren&#x27;t available to a WebKitGTK webview, so the OS keyring is the closest honest integration.</li>
+<li><strong>Idle auto-lock for the desktop app.</strong> After five minutes without input the cached passphrases are dropped and a full-window lock screen asks for them again (or unlocks from the keyring); a per-notebook lock button does the same on demand.</li>
+<li><strong>Desktop command palette.</strong> <code>?</code> or <code>Ctrl/Cmd+K</code> now runs any action, jumps to a note or switches notebook from one filterable list, and <code>j</code>/<code>k</code> keep the selected row in view.</li>
+<li><strong>Desktop session state and caching.</strong> The last notebook and note, sort order and &quot;show dates&quot; are restored on the next launch; notes lists and rendered notes are cached with stale-while-revalidate, and long lists paginate in as you scroll instead of mounting every row.</li>
+<li><strong>The dataview query panel</strong> now shows each row&#x27;s title, location and frontmatter fields, a row count, and context-aware syntax completion (Tab).</li>
+<li><strong>System → auto row in the desktop theme picker</strong>, so <code>theme.name = &quot;auto&quot;</code> can be selected again after picking a concrete theme.</li>
+</ul>
+<h4>Changed</h4>
+<ul>
+<li><strong>Desktop startup is non-blocking.</strong> IO-heavy Tauri commands run off the window thread (the window no longer freezes while a notebook loads, a pull runs or a passphrase is derived), the shell paints as soon as the notebook list arrives, notes stream in right after (preloaded in parallel), and the update check and editor preload wait for idle time.</li>
+<li><strong>Desktop theming is precise now.</strong> <code>[theme.overrides]</code>, per-notebook <code>theme_name</code>/ <code>theme_overrides</code> and <code>theme.name = &quot;auto&quot;</code> are honored by the window (previously ignored), the picker opens on the effective theme, and the last palette is painted before the UI mounts so startup doesn&#x27;t flash the fallback theme.</li>
+<li>The docs site was redesigned, with dedicated themes, templates and contributors pages and a custom-domain route declared in <code>wrangler.jsonc</code>.</li>
+<li>Routine Cargo and Tauri JS dependency updates.</li>
+</ul>
+<h4>Fixed</h4>
+<ul>
+<li><strong>Image paste now works with the default config and on Windows Terminal.</strong> <code>paste_images</code> no longer depends on <code>os_clipboard</code> being enabled, so <code>Ctrl+V</code> with a screenshot works out of the box wherever the terminal forwards that key. Windows Terminal always consumes <code>Ctrl+V</code> as its own paste action (the key event never reaches the app), so new <strong><code>Alt+V</code></strong> and <strong><code>F9</code></strong> shortcuts paste the clipboard image there — they are image-only and ignore clipboard text; <code>F9</code> covers builds that swallow <code>Alt+V</code> as well. An empty bracketed paste still probes for an image on Unix terminals that send one. Text still wins over an image on the <code>Ctrl+V</code> path, and the real note-only gating is unchanged (#122).</li>
+<li><strong>Git SSH authentication</strong> now passes key files and honors <code>ssh -G</code> config (#127).</li>
+<li><strong>Desktop interaction bugs:</strong> opening the Metadata panel no longer hangs the window, Escape closes the text prompts, the keypress that opens a panel isn&#x27;t handled twice by it, global shortcuts no longer act behind Settings, and fast note/notebook switching can&#x27;t show a stale note. The editor also opens with the cursor on the first body line instead of before the frontmatter (typing used to corrupt it).</li>
+</ul>
+<h4>Security</h4>
+<ul>
+<li>Updated <code>age</code> and <code>self_update</code> for RUSTSEC-2026-0620, and <code>cookie</code>/<code>url</code> for RUSTSEC-2026-0594/0592.</li>
+<li>The desktop window now ships a strict CSP (no inline scripts) and the asset protocol is limited to shiki&#x27;s data directory plus registered notebook paths instead of a blanket <code>**</code>.</li>
+</ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="release-nav">
+    <div class="container release-nav-row">
+      <a href="0.11.0.html" class="release-nav-link">← v0.11.0</a>
+      <a href="../changelog.html" class="release-nav-link">All releases</a>
+      <a href="../changelog.html" class="release-nav-link release-nav-link--disabled">No newer release →</a>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="https://github.com/sazardev/shiki">GitHub</a>
+        <a href="https://github.com/sazardev/shiki/releases/tag/v0.11.1">GitHub Release</a>
+        <a href="https://github.com/sazardev/shiki/issues">Issues</a>
+        <a href="https://github.com/sazardev/shiki/blob/main/LICENSE">MIT License</a>
+        <a class="coffee-link" href="https://buymeacoffee.com/sazarcode">☕ Buy me a coffee</a>
+      </div>
+      <small>shiki (私記) — built by <a href="https://github.com/sazardev">sazardev</a>. Free and open source, forever.</small>
+    </div>
+  </footer>
+
+  <script src="../js/main.js"></script>
+</body>
+</html>
