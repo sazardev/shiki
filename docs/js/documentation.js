@@ -2,8 +2,8 @@
 // loaded by any other page). Indexes the page's own DOM at load time —
 // every section heading and every keybinding/config-table row — rather
 // than a hand-maintained index that could drift from the actual content
-// above it. Pure client-side substring filtering; no build step, no
-// search service, consistent with the rest of this site.
+// above it. Pure client-side filtering; no build step, no search service,
+// consistent with the rest of this site.
 
 function buildDocSearchIndex() {
   const entries = [];
@@ -73,41 +73,98 @@ function flashTarget(el) {
   setTimeout(() => row.classList.remove("doc-search-highlight"), 1600);
 }
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function queryTokens(query) {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// Escapes the text, then wraps every occurrence of any query token in
+// <mark>, so a result shows *why* it matched instead of leaving the
+// visitor to scan the whole row.
+function highlightMatches(text, tokens) {
+  if (tokens.length === 0) return escapeHtml(text);
+  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "gi");
+  return text
+    .split(pattern)
+    .map((part, i) => (i % 2 === 1 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)))
+    .join("");
+}
+
+// Cheap relevance ranking: a hit in the entry's own label beats one buried
+// in its description, and a prefix beats a mid-word match. Multi-word
+// queries must match every token somewhere (AND), like most palettes.
+function scoreEntry(entry, tokens) {
+  const label = entry.label.toLowerCase();
+  const detail = entry.detail.toLowerCase();
+  const type = entry.type.toLowerCase();
+  let score = 0;
+  for (const token of tokens) {
+    if (label.startsWith(token)) score += 20;
+    else if (label.includes(token)) score += 10;
+    if (detail.includes(token)) score += 3;
+    if (type.includes(token)) score += 1;
+  }
+  return score;
+}
+
 function initDocSearch() {
   const input = document.getElementById("doc-search-input");
   const resultsBox = document.getElementById("doc-search-results");
   if (!input || !resultsBox) return; // only present on documentation.html
 
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", "doc-search-results");
+  input.setAttribute("aria-autocomplete", "list");
+  resultsBox.setAttribute("role", "listbox");
+
   const index = buildDocSearchIndex();
   let activeIndex = -1;
   let currentMatches = [];
 
-  function render(matches) {
+  const hide = () => {
+    resultsBox.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+  };
+
+  function render(matches, tokens) {
     currentMatches = matches;
     activeIndex = matches.length > 0 ? 0 : -1;
+    input.setAttribute("aria-expanded", "true");
+    resultsBox.hidden = false;
+
     if (matches.length === 0) {
       resultsBox.innerHTML = '<p class="doc-search-empty">No matches.</p>';
-      resultsBox.hidden = false;
       return;
     }
-    resultsBox.innerHTML = matches
-      .slice(0, 20)
-      .map(
-        (m, i) => `
-        <a href="#" class="doc-search-result${i === 0 ? " active" : ""}" data-index="${i}">
+
+    const shown = matches.slice(0, 20);
+    resultsBox.innerHTML =
+      `<div class="doc-search-count">${matches.length} result${matches.length === 1 ? "" : "s"}</div>` +
+      shown
+        .map(
+          (m, i) => `
+        <a href="#" class="doc-search-result${i === 0 ? " active" : ""}" data-index="${i}"
+           role="option" aria-selected="${i === 0 ? "true" : "false"}">
           <div class="result-section">${escapeHtml(m.type)}</div>
-          <div class="result-text"><code>${escapeHtml(m.label)}</code>${m.detail ? " — " + escapeHtml(m.detail) : ""}</div>
+          <div class="result-text"><code>${highlightMatches(m.label, tokens)}</code>${m.detail ? " — " + highlightMatches(m.detail, tokens) : ""}</div>
         </a>`
-      )
-      .join("");
-    resultsBox.hidden = false;
+        )
+        .join("") +
+      `<div class="doc-search-hint">↑↓ navigate · Enter jump · Esc close</div>`;
   }
 
   function updateActive(newIndex) {
     const items = resultsBox.querySelectorAll(".doc-search-result");
     if (items.length === 0) return;
     activeIndex = (newIndex + items.length) % items.length;
-    items.forEach((item, i) => item.classList.toggle("active", i === activeIndex));
+    items.forEach((item, i) => {
+      item.classList.toggle("active", i === activeIndex);
+      item.setAttribute("aria-selected", String(i === activeIndex));
+    });
     items[activeIndex].scrollIntoView({ block: "nearest" });
   }
 
@@ -121,19 +178,20 @@ function initDocSearch() {
     // same ~60px, matching the dropdown's own height, instead of reaching
     // the target). Nothing about the target's position is still moving by
     // the time flashTarget runs this way.
-    resultsBox.hidden = true;
+    hide();
     input.blur();
     flashTarget(match.target);
   }
 
   input.addEventListener("input", () => {
-    const query = input.value.trim().toLowerCase();
-    if (!query) {
-      resultsBox.hidden = true;
+    const tokens = queryTokens(input.value);
+    if (tokens.length === 0) {
+      hide();
       return;
     }
-    const matches = index.filter((e) => e.haystack.includes(query));
-    render(matches);
+    const matches = index.filter((e) => tokens.every((t) => e.haystack.includes(t)));
+    matches.sort((a, b) => scoreEntry(b, tokens) - scoreEntry(a, tokens));
+    render(matches, tokens);
   });
 
   input.addEventListener("keydown", (e) => {
@@ -147,7 +205,7 @@ function initDocSearch() {
       e.preventDefault();
       selectActive();
     } else if (e.key === "Escape") {
-      resultsBox.hidden = true;
+      hide();
       input.blur();
     }
   });
@@ -161,7 +219,7 @@ function initDocSearch() {
   });
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".doc-search")) resultsBox.hidden = true;
+    if (!e.target.closest(".doc-search")) hide();
   });
 
   // Global "/" focuses search, same convention GitHub/most docs sites use
@@ -179,4 +237,92 @@ function initDocSearch() {
   });
 }
 
-document.addEventListener("DOMContentLoaded", initDocSearch);
+// Sticky-TOC scroll-spy plus the thin reading-progress line at the very top.
+// Only documentation.html has the grouped sidebar (body.doc-reference);
+// every other page that loads this script keeps a plain TOC with no spy.
+function initDocReading() {
+  const progress = document.getElementById("reading-progress");
+  const toc = document.querySelector(".doc-toc");
+  if (!toc) return;
+
+  const links = Array.from(toc.querySelectorAll('a[href^="#"]'));
+  const targets = links
+    .map((link) => ({ link, el: document.getElementById(decodeURIComponent(link.hash.slice(1))) }))
+    .filter((target) => target.el);
+  if (targets.length === 0) return;
+
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - doc.clientHeight;
+    if (progress) {
+      progress.style.transform = `scaleX(${max > 0 ? Math.min(1, doc.scrollTop / max) : 0})`;
+    }
+
+    // The active entry is the last heading that has crossed the sticky
+    // bars, which stays correct while scrolling in either direction.
+    const offset = 130;
+    let current = targets[0];
+    for (const target of targets) {
+      if (target.el.getBoundingClientRect().top <= offset) current = target;
+    }
+    links.forEach((link) => link.classList.toggle("active", link === current.link));
+  };
+
+  const onScroll = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
+  };
+
+  document.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll);
+  update();
+}
+
+// Hover-permalink on every anchored subheading ("#" appears on hover).
+function initHeadingAnchors() {
+  document.querySelectorAll(".doc-content h3[id]").forEach((heading) => {
+    const anchor = document.createElement("a");
+    anchor.className = "heading-anchor";
+    anchor.href = `#${heading.id}`;
+    anchor.textContent = "#";
+    anchor.tabIndex = -1;
+    anchor.setAttribute("aria-hidden", "true");
+    heading.appendChild(anchor);
+  });
+}
+
+// Copy button on every `pre.code` reference block, reusing the landing
+// page's .copy-btn look. The text is captured before the button is added,
+// so copying never includes the button's own label.
+function initCodeCopyButtons() {
+  document.querySelectorAll("pre.code").forEach((pre) => {
+    const text = pre.textContent;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-btn code-copy";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy code");
+    button.addEventListener("click", async () => {
+      if (!(await copyTextToClipboard(text))) {
+        return; // clipboard blocked entirely — the code is still selectable by hand.
+      }
+      button.textContent = "Copied!";
+      button.classList.add("copied");
+      setTimeout(() => {
+        button.textContent = "Copy";
+        button.classList.remove("copied");
+      }, 1500);
+    });
+    pre.appendChild(button);
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initDocSearch();
+  initDocReading();
+  initHeadingAnchors();
+  initCodeCopyButtons();
+});

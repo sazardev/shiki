@@ -87,6 +87,11 @@ export function handleKey(event: KeyboardEvent, ctx: KeyContext) {
   if (!maps) return;
 
   if (input.overlay) return; // the open overlay component owns keys while open
+  // Settings is its own full-screen screen with its own key handling
+  // (Escape/arrows/Tab inside Settings.svelte). Without this gate the global
+  // dispatcher still acted *behind* it: j/k moved the notes list, and `q`
+  // closed the whole window while you were editing config.toml.
+  if (input.showSettings) return;
 
   // Visual mode falls through to the exact same nav/scoped dispatch normal
   // mode uses — j/k still move `notesSelected` (the anchor stays fixed
@@ -94,6 +99,15 @@ export function handleKey(event: KeyboardEvent, ctx: KeyContext) {
   if (input.mode !== "normal" && input.mode !== "visual") return;
 
   const key = event.key;
+
+  // Ctrl/Cmd+K (or Ctrl/Cmd+P) opens the palette from anywhere in normal
+  // mode, without first having to know that `?` is the built-in binding.
+  if ((event.ctrlKey || event.metaKey) && (key === "k" || key === "p")) {
+    event.preventDefault();
+    input.leaderPending = false;
+    input.overlay = "whichKey";
+    return;
+  }
 
   if (key === "Escape") {
     event.preventDefault();

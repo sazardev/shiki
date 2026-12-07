@@ -1047,7 +1047,17 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&outcome.mcp_config_path).unwrap())
                 .unwrap();
-        assert_eq!(v["mcpServers"]["shiki"]["command"], "shiki-mcp");
+        // The command names the shiki-mcp binary: bare when it isn't on this
+        // machine's PATH, its resolved absolute path when it is (that
+        // resolution is deliberate production behavior), so assert on the
+        // file stem rather than the exact spelling.
+        let command = v["mcpServers"]["shiki"]["command"].as_str().unwrap();
+        assert_eq!(
+            std::path::Path::new(command)
+                .file_stem()
+                .and_then(|s| s.to_str()),
+            Some("shiki-mcp")
+        );
         assert!(outcome.guidance_path.is_file());
     }
 
@@ -1063,7 +1073,14 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&outcome.mcp_config_path).unwrap())
                 .unwrap();
-        assert_eq!(v["context_servers"]["shiki"]["command"], "shiki-mcp");
+        // Same environment-independent check as the Gemini test above.
+        let command = v["context_servers"]["shiki"]["command"].as_str().unwrap();
+        assert_eq!(
+            std::path::Path::new(command)
+                .file_stem()
+                .and_then(|s| s.to_str()),
+            Some("shiki-mcp")
+        );
     }
 
     #[test]

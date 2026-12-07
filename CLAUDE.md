@@ -392,7 +392,13 @@ Three more members sit outside that chain — all depend on `shiki-core`/`shiki-
   extension to the TUI's capture daemon (same TCP transport `shiki capture`/`shiki daemon` use;
   see the capture-daemon section below).
 - **`shiki-desktop`** — a Tauri 2 + Svelte desktop GUI (`shiki-desktop/ui/`, a separate Vite/npm
-  frontend) wrapping the same note/notebook/git core.
+  frontend) wrapping the same note/notebook/git core. Encrypted notebooks are unlocked through
+  `shiki-desktop/src/security.rs`: the passphrase lives only in `AppState`'s in-memory cache (never
+  serialized to the webview, never logged), every note command resolves notebooks through
+  `get_notebook` so the crypto is attached, and an idle lock drops the cache. "Remember" uses
+  libsecret's `secret-tool` CLI rather than a secret-service crate dependency (real WebAuthn
+  passkeys aren't available to a WebKitGTK webview); the window ships a strict CSP and an
+  asset-protocol scope narrowed to shiki's data dir plus registered notebook paths.
 - **`shiki-mcp`** — an MCP (Model Context Protocol) server binary exposing note/notebook operations
   as 28 typed tools over stdio (`rmcp`, the official Rust SDK), for AI clients (Claude Desktop,
   Claude Code, etc.) to call directly with structured JSON arguments instead of shelling out to

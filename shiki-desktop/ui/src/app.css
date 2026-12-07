@@ -61,6 +61,42 @@ button:focus-visible {
   border-color: var(--accent);
 }
 
+::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* Everything interactive eases between states instead of snapping —
+   the TUI redraws instantly, but a desktop surface that hard-cuts on
+   hover/selection reads as broken rather than fast. Motion is opt-out for
+   people who ask the OS for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  input,
+  aside li button,
+  .notes-list li {
+    transition:
+      background-color 0.12s ease,
+      border-color 0.12s ease,
+      color 0.12s ease,
+      opacity 0.12s ease;
+  }
+}
+
+/* Inline key hints ("press a to create") share one look everywhere. */
+.kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  background: var(--highlight);
+  color: var(--fg);
+  font-size: 0.78em;
+  line-height: 1.5;
+  text-align: center;
+}
+
 /* ---- rendered markdown (PREVIEW pane) ---- */
 
 .preview h1,
@@ -74,16 +110,25 @@ button:focus-visible {
 
 .preview h1 {
   font-size: 1.5em;
+  color: var(--accent);
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.25em;
 }
 
 .preview h2 {
   font-size: 1.25em;
+  color: var(--accent);
 }
 
 .preview h3 {
   font-size: 1.1em;
+}
+
+.preview h4 {
+  font-size: 1em;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .preview p {
@@ -92,6 +137,11 @@ button:focus-visible {
 
 .preview a {
   color: var(--link);
+  text-decoration: none;
+}
+
+.preview a:hover {
+  text-decoration: underline;
 }
 
 .preview a.wikilink {
@@ -304,8 +354,8 @@ button:focus-visible {
 
 /* scrollbars */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -313,6 +363,48 @@ button:focus-visible {
   border-radius: 5px;
 }
 
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* The global `appearance: none` reset above wipes native checkboxes too:
+   Settings' boolean rows (and the unlock dialog's "remember" toggle) were
+   rendered as an invisible box with no border at all. Hand-draw the same
+   square the preview's task checkboxes use. */
+.st-row input[type="checkbox"],
+.remember-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  border: 1px solid var(--muted);
+  position: relative;
+  cursor: pointer;
+}
+
+.st-row input[type="checkbox"]:checked,
+.remember-row input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.st-row input[type="checkbox"]:checked::after,
+.remember-row input[type="checkbox"]:checked::after {
+  content: "✓";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bg);
+  font-size: 0.8em;
+  font-weight: 700;
 }

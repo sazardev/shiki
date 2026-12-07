@@ -7,17 +7,17 @@
 }
 
 .doc-hero h1 {
-  font-size: 2.4rem;
-  color: var(--panel-title);
+  font-size: clamp(2rem, 4vw, 2.6rem);
+  color: var(--fg);
 }
 
 .doc-toc {
   position: sticky;
-  top: 57px; /* sits right under .topbar */
+  top: 62px; /* sits right under the 62px .topbar */
   z-index: 9;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .doc-toc .container {
@@ -76,11 +76,11 @@
 pre.code {
   background: var(--statusbar);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 16px 20px;
   overflow-x: auto;
   font-size: 0.82rem;
-  line-height: 1.5;
+  line-height: 1.6;
   color: var(--fg);
 }
 
@@ -90,8 +90,10 @@ pre.code {
   margin: 16px 0 28px;
   font-size: 0.88rem;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
+  border-radius: 10px;
+  /* `overflow: hidden` clipped wide tables instead of letting them scroll
+     (styles.css sets overflow-x: auto, which this shorthand used to reset). */
+  overflow-x: auto;
 }
 
 .ref-table th,
@@ -137,7 +139,7 @@ pre.code {
 
 .doc-shot-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   overflow: hidden;
   margin: 20px 0 32px;
   background: var(--statusbar);
@@ -168,7 +170,7 @@ pre.code {
 
 @media (max-width: 900px) {
   .doc-shot-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -180,7 +182,7 @@ pre.code {
 .doc-callout {
   border-left: 3px solid var(--accent);
   background: var(--statusbar);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 12px 12px 0;
   padding: 16px 20px;
   margin: 20px 0 32px;
   font-size: 0.92rem;
@@ -215,7 +217,7 @@ pre.code {
   margin-top: 28px;
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--statusbar);
 }
 
@@ -260,7 +262,7 @@ pre.code {
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.5);
   z-index: 20;
   padding: 6px;
@@ -320,5 +322,216 @@ pre.code {
 
   .doc-search {
     max-width: none;
+  }
+}
+
+/* ==========================================================================
+   Reference page refresh (documentation.html only, body.doc-reference):
+   a sticky grouped sidebar TOC on wide screens, hover-permalinks, copy
+   buttons on code blocks and the reading-progress line.
+   ========================================================================== */
+
+.reading-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.doc-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 48px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+.doc-reference .doc-toc {
+  position: sticky;
+  top: 86px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 32px 0;
+  background: none;
+  border-bottom: none;
+  z-index: 1;
+}
+
+.doc-toc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.doc-toc-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.doc-reference .doc-toc a {
+  padding: 4px 10px;
+  border-left: 2px solid transparent;
+  border-radius: 0 6px 6px 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  transition: color 0.15s ease, background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.doc-reference .doc-toc a:hover {
+  color: var(--fg);
+  text-decoration: none;
+  background: var(--selection);
+}
+
+.doc-reference .doc-toc a.active {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.doc-toc-sub {
+  padding-left: 20px !important;
+  font-size: 0.76rem !important;
+}
+
+.doc-content .container {
+  max-width: none;
+  padding: 0;
+}
+
+.doc-content section {
+  padding: 48px 0;
+  scroll-margin-top: 90px;
+}
+
+.doc-content section:first-child {
+  padding-top: 28px;
+}
+
+.doc-content h2,
+.doc-content h3[id] {
+  scroll-margin-top: 90px;
+}
+
+/* Hover-permalink on anchored headings, same convention as most docs sites. */
+.heading-anchor {
+  margin-left: 8px;
+  color: var(--muted);
+  opacity: 0;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+h3:hover .heading-anchor,
+.heading-anchor:focus {
+  opacity: 1;
+}
+
+/* Copy button on every reference code block (added by documentation.js). */
+pre.code {
+  position: relative;
+  padding-right: 64px;
+}
+
+/* ==========================================================================
+   Documentation search palette
+   ========================================================================== */
+
+.doc-search {
+  max-width: 640px;
+}
+
+.doc-search-count,
+.doc-search-hint {
+  padding: 6px 12px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.doc-search-count {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.doc-search-hint {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+
+.doc-search-result mark {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--fg);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+@media (max-width: 1000px) {
+  .doc-layout {
+    display: block;
+    padding: 0;
+  }
+
+  .doc-reference .doc-toc {
+    position: sticky;
+    top: 62px;
+    flex-direction: row;
+    gap: 16px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: visible;
+    padding: 10px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .doc-toc-group {
+    display: contents;
+  }
+
+  .doc-toc-label {
+    display: none;
+  }
+
+  .doc-reference .doc-toc a {
+    padding: 0;
+    border-left: none;
+    border-radius: 0;
+    white-space: nowrap;
+    font-size: 0.82rem;
+  }
+
+  .doc-reference .doc-toc a.active {
+    background: none;
+  }
+
+  .doc-toc-sub {
+    padding-left: 0 !important;
+    font-size: 0.82rem !important;
+  }
+
+  .doc-content .container {
+    max-width: 1120px;
+    padding: 0 20px;
+  }
+
+  .doc-content section {
+    padding: 56px 0;
   }
 }

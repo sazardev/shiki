@@ -6,6 +6,7 @@
   // it, where `tags:` is a single well-known scalar-list key this can
   // rewrite by exact match. Anything else is still reachable — `i` opens
   // the note's raw frontmatter as plain text like any other edit.
+  import { tick } from "svelte";
   import { api } from "./api";
   import { input } from "./input.svelte";
 
@@ -38,13 +39,22 @@
       tags = [];
     }
     loading = false;
+    // Focus once the input is actually back in the DOM (it only renders when
+    // `loading` is false) — doing this from the effect that started the load
+    // was what made the binding a reactive dependency and looped.
+    await tick();
+    if (input.overlay === "metadata") inputEl?.focus();
   }
 
   $effect(() => {
     if (input.overlay === "metadata") {
       newTag = "";
       void load();
-      inputEl?.focus();
+      // Deliberately no `inputEl?.focus()` here: reading the element binding
+      // inside this effect made it a dependency, and `load()` toggles
+      // `loading`, which unmounts/remounts the input and reassigns the
+      // binding → the effect re-ran → `load()` again → infinite loop that
+      // hung the whole window. `load()` focuses after it finishes instead.
     }
   });
 

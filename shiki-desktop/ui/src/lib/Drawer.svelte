@@ -19,15 +19,18 @@
   let statuses: Record<string, GitStatus | null> = $state({});
 
   async function refresh() {
-    const out: Record<string, GitStatus | null> = {};
-    for (const nb of notebooks) {
-      try {
-        out[nb.name] = await api.gitStatus(nb.name);
-      } catch {
-        out[nb.name] = null;
-      }
-    }
-    statuses = out;
+    // One git status call per notebook, all in flight at once: sequential
+    // awaits made opening the drawer take N round trips before it painted.
+    const entries = await Promise.all(
+      notebooks.map(async (nb): Promise<[string, GitStatus | null]> => {
+        try {
+          return [nb.name, await api.gitStatus(nb.name)];
+        } catch {
+          return [nb.name, null];
+        }
+      }),
+    );
+    statuses = Object.fromEntries(entries);
   }
 
   $effect(() => {

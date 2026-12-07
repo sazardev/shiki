@@ -13,7 +13,7 @@ pub struct PastedImage {
     pub markdown_link: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_pasted_image(
     state: tauri::State<'_, AppState>,
     notebook: String,

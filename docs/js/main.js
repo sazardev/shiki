@@ -53,6 +53,21 @@ const THEMES = [
   { id: "default", label: "Default", family: "System", dot: "#8b949e", screenshot: false },
 ];
 
+// The landing page only previews a handful of themes; themes.html renders
+// the full set as a gallery. Keeping the selection here (rather than slicing
+// THEMES) means the order is curated and a theme rename can't silently
+// change what's featured.
+const FEATURED_THEME_IDS = [
+  "gruvbox-dark",
+  "catppuccin-mocha",
+  "tokyo-night",
+  "nord",
+  "dracula",
+  "Cyberpunk 2077",
+  "Matrix",
+  "gruvbox-light",
+];
+
 const STORAGE_KEY = "shiki-site-theme";
 const DEFAULT_THEME = "gruvbox-dark"; // matches ThemeConfig::default() as of shiki 0.8.1+
 
@@ -90,12 +105,18 @@ function applyTheme(themeId) {
   document.querySelectorAll(".swatch").forEach((el) => {
     el.classList.toggle("active", el.dataset.themeId === theme.id);
   });
+  document.querySelectorAll(".theme-card").forEach((el) => {
+    el.setAttribute("aria-pressed", String(el.dataset.themeId === theme.id));
+  });
 
   // Hero demo video: swap to that theme's own recording when one exists,
   // otherwise the default (gruvbox-dark) demo plays. Only present on the
   // home page; `.hero-demo` is gone on every other page, so guard on it.
+  // Under reduced motion the video is hidden by CSS and never used, so skip
+  // downloading it entirely and keep the static screenshot in sync instead.
   const heroVideo = document.getElementById("hero-screenshot");
-  if (heroVideo) {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (heroVideo && !reducedMotion) {
     ensureDemoVideo(theme.id, (url) => {
       if (heroVideo.getAttribute("src") !== url) {
         heroVideo.setAttribute("src", url);
@@ -103,6 +124,10 @@ function applyTheme(themeId) {
         heroVideo.play().catch(() => {});
       }
     });
+  }
+  const heroStatic = document.querySelector(".hero-demo-static");
+  if (heroStatic && reducedMotion) {
+    heroStatic.src = `assets/screenshots/${theme.screenshot ? theme.id : DEFAULT_THEME}.png`;
   }
 
   // Only present on the home page's Themes section — pages like
@@ -167,29 +192,11 @@ function buildSwatches() {
   const container = document.getElementById("theme-swatches");
   if (!container) return; // this script is shared across pages — not every page has a switcher
 
-  // Family filter tabs (All / LoL / Games / Hacker / Classic / System) —
-  // same families the TUI picker groups by. Built here rather than in the
-  // HTML so the tab list can't drift from the THEMES array.
-  const families = ["All", ...new Set(THEMES.map((t) => t.family))];
-  const filterBar = document.getElementById("theme-family-filter");
-  if (filterBar) {
-    families.forEach((family) => {
-      const tab = document.createElement("button");
-      tab.type = "button";
-      tab.className = "family-tab" + (family === "All" ? " active" : "");
-      tab.dataset.family = family;
-      tab.textContent = family;
-      tab.addEventListener("click", () => {
-        filterBar.querySelectorAll(".family-tab").forEach((t) => t.classList.toggle("active", t === tab));
-        document.querySelectorAll(".swatch").forEach((btn) => {
-          btn.hidden = family === "All" || btn.dataset.family === family;
-        });
-      });
-      filterBar.appendChild(tab);
-    });
-  }
-
-  THEMES.forEach((theme) => {
+  // Only the featured handful here; themes.html renders the full 37-card
+  // gallery (and owns the family filter).
+  FEATURED_THEME_IDS.map((id) => THEMES.find((t) => t.id === id))
+    .filter(Boolean)
+    .forEach((theme) => {
     const btn = document.createElement("button");
     btn.className = "swatch";
     btn.type = "button";
@@ -309,6 +316,10 @@ const TEMPLATES = [
   },
 ];
 
+// Same idea as FEATURED_THEME_IDS above: the landing previews four, the
+// full 12 live on templates.html.
+const FEATURED_TEMPLATE_IDS = ["meeting", "daily", "bug", "brainstorm"];
+
 const DEFAULT_TEMPLATE_ID = "meeting";
 // Fixed example values a note created "right now" from one of these
 // templates would actually get — matches `Frontmatter::new` (shiki-core/
@@ -375,7 +386,9 @@ function applyTemplatePreview(templateId) {
 function buildTemplateChips() {
   const container = document.getElementById("template-chips");
   if (!container) return; // this script is shared across pages — not every page has the picker
-  TEMPLATES.forEach((template) => {
+  FEATURED_TEMPLATE_IDS.map((id) => TEMPLATES.find((t) => t.id === id))
+    .filter(Boolean)
+    .forEach((template) => {
     const btn = document.createElement("button");
     btn.className = "template-chip";
     btn.type = "button";
@@ -385,6 +398,88 @@ function buildTemplateChips() {
     container.appendChild(btn);
   });
   applyTemplatePreview(DEFAULT_TEMPLATE_ID);
+}
+
+// ---------------------------------------------------------------------------
+// Full gallery pages (themes.html / templates.html) — the landing page only
+// previews a featured handful, these render every theme and template from
+// the same THEMES/TEMPLATES arrays (so they can never drift from it).
+// ---------------------------------------------------------------------------
+
+function buildThemeGallery() {
+  const grid = document.getElementById("theme-gallery");
+  if (!grid) return; // shared script — only themes.html has the gallery
+
+  THEMES.forEach((theme) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "theme-card";
+    card.dataset.themeId = theme.id;
+    card.dataset.family = theme.family;
+    card.setAttribute("aria-pressed", "false");
+    card.setAttribute("aria-label", `Apply the ${theme.label} theme to this page`);
+
+    // The terminal-inherit "default" theme has no fixed hex palette to
+    // screenshot, so it gets the same kind of live CSS mockup the landing
+    // page's #term-fallback uses instead of a misleading wrong-palette PNG.
+    const shot = theme.screenshot
+      ? `<img loading="lazy" decoding="async" src="assets/screenshots/${theme.id}.png" alt="shiki with the ${theme.label} theme" />`
+      : `<span class="theme-card-mockup">
+           <span class="tcm-row tcm-title">Notebooks</span>
+           <span class="tcm-row tcm-active">personal</span>
+           <span class="tcm-row">Notes [3]</span>
+           <span class="tcm-row tcm-active">Book recommendations</span>
+           <span class="tcm-row">recipe homemade pasta</span>
+           <span class="tcm-row tcm-title">Preview</span>
+           <span class="tcm-row">Currently reading</span>
+         </span>`;
+
+    card.innerHTML =
+      `<span class="term-window">` +
+        `<span class="term-titlebar">` +
+          `<span class="term-dot red"></span><span class="term-dot yellow"></span><span class="term-dot green"></span>` +
+          `<span class="term-title">${theme.label}</span>` +
+        `</span>` +
+        shot +
+      `</span>` +
+      `<span class="theme-card-label"><span class="dot" style="background:${theme.dot}"></span>${theme.label}</span>`;
+
+    card.addEventListener("click", () => applyTheme(theme.id));
+    grid.appendChild(card);
+  });
+
+  const filterBar = document.getElementById("theme-gallery-filter");
+  if (!filterBar) return;
+  const families = ["All", ...new Set(THEMES.map((t) => t.family))];
+  families.forEach((family) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "family-tab" + (family === "All" ? " active" : "");
+    tab.dataset.family = family;
+    tab.textContent = family;
+    tab.addEventListener("click", () => {
+      filterBar.querySelectorAll(".family-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      grid.querySelectorAll(".theme-card").forEach((card) => {
+        card.hidden = family !== "All" && card.dataset.family !== family;
+      });
+    });
+    filterBar.appendChild(tab);
+  });
+}
+
+function buildTemplateGallery() {
+  const grid = document.getElementById("template-gallery");
+  if (!grid) return; // shared script — only templates.html has the gallery
+
+  TEMPLATES.forEach((template) => {
+    const { frontmatter, body } = renderNoteExample(template);
+    const card = document.createElement("article");
+    card.className = "template-card";
+    card.innerHTML =
+      `<h3>${template.label}</h3>` +
+      `<pre class="template-preview"><span class="tpl-frontmatter">---\n${escapeHtml(frontmatter)}\n---</span>\n\n<span class="tpl-body">${escapeHtml(body)}</span></pre>`;
+    grid.appendChild(card);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -894,6 +989,7 @@ async function loadContributors() {
     }
 
     if (people.size === 0) {
+      grid.innerHTML = `<p class="contributors-loading">No contributors yet.</p>`;
       if (section) section.hidden = true;
       return;
     }
@@ -905,10 +1001,15 @@ async function loadContributors() {
     }));
     entries.sort((a, b) => b.score - a.score);
 
-    const minScore = Math.min(...entries.map((e) => e.score));
-    const maxScore = Math.max(...entries.map((e) => e.score));
+    // The landing page shows a short preview (`data-limit`); the dedicated
+    // contributors.html page has no limit and shows everyone.
+    const limit = Number(grid.dataset.limit);
+    const shown = Number.isFinite(limit) && limit > 0 ? entries.slice(0, limit) : entries;
 
-    grid.innerHTML = entries
+    const minScore = Math.min(...shown.map((e) => e.score));
+    const maxScore = Math.max(...shown.map((e) => e.score));
+
+    grid.innerHTML = shown
       .map((e) => {
         const size =
           maxScore === minScore
@@ -934,6 +1035,36 @@ async function loadContributors() {
   }
 }
 
+// Clipboard API first; execCommand fallback for insecure contexts (plain
+// http) or denied permissions, where navigator.clipboard.writeText rejects
+// or (with no user activation) never settles at all, so the write races a
+// short timeout instead of hanging the button forever.
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    const write = navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false
+    );
+    const timedOut = new Promise((resolve) => setTimeout(() => resolve(false), 800));
+    if (await Promise.race([write, timedOut])) return true;
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch (e) {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
 function initCopyButtons() {
   document.querySelectorAll(".copy-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -947,10 +1078,8 @@ function initCopyButtons() {
       const source = attrText === null ? (block ? block.querySelector("pre") : btn.previousElementSibling) : null;
       const text = attrText !== null ? attrText : source ? source.textContent.trim() : "";
       if (!text) return;
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch (err) {
-        return; // Clipboard API blocked (insecure context, permissions) — command text is still visible/selectable by hand.
+      if (!(await copyTextToClipboard(text))) {
+        return; // clipboard blocked entirely — command text is still visible/selectable by hand.
       }
       const original = btn.textContent;
       btn.textContent = "Copied!";
@@ -1031,10 +1160,58 @@ function initNavToggle(versionPopover) {
   });
 }
 
+// Fade-and-rise the content below the hero as it scrolls into view. The
+// `.reveal` class is added here (not in the markup) so a no-JS visitor never
+// sees hidden content; reduced-motion users skip it entirely rather than
+// getting an instant, invisible-then-visible flash.
+function initScrollReveal() {
+  if (!("IntersectionObserver" in window)) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const targets = [
+    ...document.querySelectorAll(
+      "#agentic .feature-card, " +
+        "#themes .theme-family-filter, #themes .theme-swatches, #themes .term-window, " +
+        "#templates .template-chips, #templates .term-window, " +
+        "#features .feature-card, #install .install-card"
+    ),
+  ];
+  if (targets.length === 0) return;
+
+  // Stagger only siblings (cards inside the same grid), not the whole page.
+  const byParent = new Map();
+  targets.forEach((el) => {
+    const siblings = byParent.get(el.parentElement) || [];
+    siblings.push(el);
+    byParent.set(el.parentElement, siblings);
+  });
+  targets.forEach((el) => {
+    const i = byParent.get(el.parentElement).indexOf(el);
+    el.style.setProperty("--reveal-i", Math.min(i, 6));
+    el.classList.add("reveal");
+  });
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("in-view");
+        observer.unobserve(entry.target);
+      });
+    },
+    { rootMargin: "0px 0px -8% 0px", threshold: 0.05 }
+  );
+  targets.forEach((el) => observer.observe(el));
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  // Build every dynamic widget before initTheme(), so applyTheme() can mark
+  // the saved theme active in whichever gallery/swatch list exists.
   buildSwatches();
-  initTheme();
+  buildThemeGallery();
   buildTemplateChips();
+  buildTemplateGallery();
+  initTheme();
   loadChangelog();
   loadLatestRelease();
   initQuickInstall();
@@ -1042,4 +1219,5 @@ document.addEventListener("DOMContentLoaded", () => {
   initCopyButtons();
   const versionPopover = initVersionPopover();
   initNavToggle(versionPopover);
+  initScrollReveal();
 });

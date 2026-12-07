@@ -51,7 +51,7 @@
     "downloadUrl": "https://github.com/sazardev/shiki/releases/latest",
     "applicationCategory": "Utility",
     "operatingSystem": "Linux, Windows, macOS",
-    "softwareVersion": "0.11.0",
+    "softwareVersion": "0.11.1",
     "programmingLanguage": "Rust",
     "license": "https://github.com/sazardev/shiki/blob/main/LICENSE",
     "codeRepository": "https://github.com/sazardev/shiki",
@@ -106,9 +106,8 @@
         <span class="eyebrow">Rust · TUI · Git-native</span>
         <h1>Your notes.<br />Your terminal.<br /><span class="hl">Actually yours.</span></h1>
         <p class="lead">
-          shiki is a three-pane, Yazi-inspired note-taking app that never leaves the terminal.
-          Every notebook is its own git repository, every note has real version history for
-          free, and every pixel of the UI — including this page — is themeable.
+          Three-pane TUI notes in Rust. Every notebook is a git repo,
+          so real version history comes free.
         </p>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/sazardev/shiki/releases/latest" id="download-btn">Download latest release</a>
@@ -124,7 +123,7 @@
             or, the universal fallback: <code>cargo install shiki-cli shiki-mcp</code>
             <button class="copy-btn copy-btn-inline" type="button" aria-label="Copy command">Copy</button>
           </p>
-          <p class="install-more">See <a href="#install">all install options</a>.</p>
+          <p class="install-more"><a href="#install">All install options →</a></p>
         </div>
       </div>
       <div>
@@ -137,14 +136,15 @@
           </div>
           <div class="hero-demo">
             <!-- The demo is an mp4 `<video>`: it autoplays reliably on every
-                 browser and loads ~3x faster than the 5.5MB animated GIF it
-                 was converted from. A video can't be paused though, so a
-                 visitor with the OS-level "reduce motion" preference gets
-                 the static screenshot instead (CSS swaps it in, no JS). -->
+                 browser and is far lighter than the animated GIF it was
+                 converted from. No `<img>` fallback inside the video: even
+                 though browsers only *render* fallback content when video
+                 isn't supported, the 13MB GIF still got requested on every
+                 load (confirmed in the network panel) — the static
+                 screenshot below already covers reduced-motion users. -->
             <video id="hero-screenshot" autoplay loop muted playsinline preload="auto" poster="assets/demo-poster.jpg"
                    aria-label="Animated demo of shiki: browsing notebooks and nested folders, global and in-notebook fuzzy search, tags, multi-select batch delete, creating and moving folders, writing a full note, a git commit, and live theme switching">
               <source src="assets/demo.mp4" type="video/mp4" />
-              <img src="assets/demo.gif" alt="Animated demo of shiki: browsing notebooks and nested folders, global and in-notebook fuzzy search, tags, multi-select batch delete, creating and moving folders, writing a full note, a git commit, and live theme switching" />
             </video>
             <img class="hero-demo-static" src="assets/screenshots/gruvbox-dark.png"
                  alt="shiki running with the Gruvbox Dark theme" />
@@ -159,52 +159,39 @@
       <span class="eyebrow">New in v0.11.0</span>
       <h2>Built for AI agents, not just you.</h2>
       <p class="muted" style="max-width: 62ch;">
-        shiki now speaks <a href="https://modelcontextprotocol.io" target="_blank" rel="noopener">MCP</a>
-        (Model Context Protocol) natively — any agent that can call tools can read, write, tag,
-        organize, and sync your notes exactly the way you would by hand, with no <code>$EDITOR</code>
-        or TUI in the loop.
+        shiki speaks <a href="https://modelcontextprotocol.io" target="_blank" rel="noopener">MCP</a>
+        natively: any agent can read, write, tag and sync your notes like you would.
       </p>
 
       <div class="features-grid">
         <div class="feature-card">
           <div class="icon">⚡</div>
           <h3>One command connects any agent</h3>
-          <p><code>shiki agent connect --all</code> registers <code>shiki-mcp</code> straight into
-          Claude Code, Claude Desktop, Cursor, Windsurf, OpenCode, Continue, Gemini CLI, Zed, Codex
-          and VS Code — plus usage guidance, so the agent knows how to use it well from the first
-          call. The binary ships with every package and release archive.</p>
+          <p><code>shiki agent connect --all</code> wires <code>shiki-mcp</code> into Claude Code,
+          Cursor, Codex, Zed, VS Code and more.</p>
         </div>
         <div class="feature-card">
           <div class="icon">⌘</div>
-          <h3>28 typed MCP tools, plus previews</h3>
-          <p>Full parity with the CLI — read, write, tag, query, move, encrypt, sync — each with a
-          real JSON schema instead of flags to construct by hand. <code>dry_run: true</code> shows
-          every note and wikilink a rename, move or delete would touch before anything is written.</p>
+          <h3>28 typed MCP tools</h3>
+          <p>Full CLI parity with real JSON schemas, plus <code>dry_run</code> previews before
+          anything is written.</p>
         </div>
         <div class="feature-card">
           <div class="icon">❯_</div>
-          <h3>A CLI an agent can drive end to end</h3>
-          <p>Every note/folder operation — create, edit, rename, move, tag, delete — has a
-          non-interactive form with <code>--json</code> output and a real exit code. No
-          <code>$EDITOR</code>, no TUI, no guessing whether it worked.</p>
+          <h3>A CLI an agent can drive</h3>
+          <p>Every operation has a non-interactive <code>--json</code> form and a real exit
+          code. No <code>$EDITOR</code>, no TUI.</p>
         </div>
         <div class="feature-card">
           <div class="icon">▤</div>
-          <h3>Paginated for agent context windows</h3>
-          <p><code>list</code>/<code>search</code>/<code>query</code>/<code>tasks</code>/<code>log</code>
-          cap at 50 items unless told otherwise, so a large notebook can't blow out an agent's
-          context by accident. <code>shiki index</code> gives an agent its bearings in one call.</p>
+          <h3>Built for context windows</h3>
+          <p>List, search and query cap at 50 items, so one call can't blow up an agent's
+          context.</p>
         </div>
       </div>
 
-      <div class="code-block" style="max-width: 44ch; margin-top: 2rem;">
-        <pre>shiki agent connect --all</pre>
-        <button class="copy-btn" type="button" aria-label="Copy command">Copy</button>
-      </div>
       <p class="install-more">
-        See the <a href="mcp.html">MCP guide</a> for per-client setup, the <code>dry_run</code>
-        safety model, resources/prompts and troubleshooting — or the
-        <a href="documentation.html#cli">agent-friendly CLI</a> docs for scripted use.
+        <a href="mcp.html">MCP guide</a> · <a href="documentation.html#cli">Agent-friendly CLI</a>
       </p>
     </div>
   </section>
@@ -212,19 +199,14 @@
   <section id="themes">
     <div class="container">
       <span class="eyebrow">Make it yours</span>
-      <h2>37 built-in themes. Pick one below — this whole page changes with it.</h2>
+      <h2>37 built-in themes. Pick one — the whole page changes.</h2>
       <p class="muted" style="max-width: 62ch;">
-        Go on, click around. Whatever you land on is exactly what's waiting for you in your
-        terminal — no surprises.
-      </p>
-      <p class="muted" style="max-width: 62ch;">
-        Or pick <code>auto</code> and let shiki follow your terminal's live light/dark scheme,
-        switching between a configured dark and light palette without a restart.
+        Or choose <code>auto</code> to follow your terminal's light/dark scheme live.
       </p>
 
-      <div class="theme-family-filter" id="theme-family-filter" role="tablist" aria-label="Filter themes by family"></div>
       <div class="theme-swatches" id="theme-swatches"></div>
       <p class="theme-note" id="theme-note"></p>
+      <p class="see-more"><a href="themes.html">See all 37 themes →</a></p>
 
       <div class="term-window" style="margin-top: 24px;">
         <div class="term-titlebar">
@@ -264,13 +246,13 @@
   <section id="templates">
     <div class="container">
       <span class="eyebrow">Start faster</span>
-      <h2>12 built-in templates — pick a starting point, not a blank page.</h2>
+      <h2>12 built-in templates.</h2>
       <p class="muted" style="max-width: 62ch;">
-        Every template is a plain <code>.md</code> file, and every note shiki writes carries
-        real YAML frontmatter — here's exactly what you'd get.
+        Plain Markdown with real YAML frontmatter — here's exactly what shiki writes.
       </p>
 
       <div class="template-chips" id="template-chips"></div>
+      <p class="see-more"><a href="templates.html">See all 12 templates →</a></p>
 
       <div class="term-window" style="margin-top: 8px;">
         <div class="term-titlebar">
@@ -287,100 +269,72 @@
   <section id="features">
     <div class="container">
       <span class="eyebrow">Why shiki</span>
-      <h2>Notes software that respects how you actually work.</h2>
+      <h2>Git-native by design.</h2>
       <p class="muted" style="max-width: 62ch;">
-        Most note apps bolt sync, versioning, and organization on top as separate systems you
-        have to trust. shiki builds all three on top of something you already trust: git.
+        Sync, history and organization aren't bolted on top — they are git.
       </p>
 
       <div class="features-grid">
         <div class="feature-card">
           <div class="icon">⎇</div>
           <h3>Notebooks are real git repos</h3>
-          <p>Not a database, not a proprietary sync format — each notebook is an independent git
-          repository from the moment you create it. Push it, clone it, inspect it with plain
-          <code>git log</code>, host it anywhere.</p>
+          <p>Push, clone or inspect them with plain <code>git</code>.</p>
         </div>
         <div class="feature-card">
           <div class="icon">↺</div>
           <h3>Real per-note version history</h3>
-          <p>Every commit that touched a note is browsable and revertible straight from the TUI —
-          because it's the actual git history, not a bolted-on versioning system that can drift
-          from what's on disk.</p>
+          <p>Browse and revert every commit that touched a note.</p>
         </div>
         <div class="feature-card">
           <div class="icon">⌨</div>
           <h3>100% keyboard, fully remappable</h3>
-          <p>Yazi-inspired modal navigation (<code>hjkl</code>, visual mode, leader key) with every
-          binding defined in <code>config.toml</code>. Nothing hardcoded except the basics.</p>
+          <p>Modal, Yazi-inspired navigation; every binding lives in <code>config.toml</code>.</p>
         </div>
         <div class="feature-card">
           <div class="icon">⇄</div>
           <h3>Responsive 3-pane layout</h3>
-          <p>Wide terminals get the full Notebooks / Notes / Preview layout; narrow or square ones
-          stack panels or collapse to a single focused view — no broken rendering at any size.</p>
+          <p>Three panes on wide terminals, stacked or single-pane on narrow ones.</p>
         </div>
         <div class="feature-card">
           <div class="icon">✓</div>
           <h3>Auto-sync, your way</h3>
-          <p>Per-notebook policy for auto-commit and auto-push, robust HTTPS/SSH auth reusing your
-          system's own git credential store, and automatic fallback to the remote's real default
-          branch.</p>
+          <p>Per-notebook commit/push policies with your own HTTPS/SSH credentials.</p>
         </div>
         <div class="feature-card">
           <div class="icon">⟳</div>
           <h3>Self-updating, self-diagnosing</h3>
-          <p>Check for a new release and install it without leaving the TUI. <code>shiki doctor</code>
-          diagnoses your setup — config, git, editor, terminal — even when the config itself is
-          broken.</p>
+          <p>Update from inside the TUI; <code>shiki doctor</code> diagnoses your setup.</p>
         </div>
         <div class="feature-card">
           <div class="icon">↪</div>
           <h3>Bring your own notes directory</h3>
-          <p>Point a whole vault or individual notebooks at any existing directory on disk — an
-          Obsidian vault, a plain markdown folder, anywhere — via <code>data_dir</code> or a
-          per-notebook <code>path</code>. No migration, no symlinks, no duplicated files.</p>
+          <p>Point notebooks at an Obsidian vault or any Markdown folder. No migration.</p>
         </div>
         <div class="feature-card">
           <div class="icon">☑</div>
-          <h3>Every task, across every notebook, in one view</h3>
-          <p>Plain <code>- [ ]</code> checkboxes anywhere in your notes become a single
-          urgency-sorted list — overdue, due today, future, undated — with an optional
-          <code>@due(tomorrow)</code>/<code>@due(fri)</code> tag that pins itself to a real date
-          the moment you save. Daily notes open with a "Due today" agenda built from all of them.</p>
+          <h3>Every task in one view</h3>
+          <p>Checkboxes across every notebook, sorted by urgency, with <code>@due()</code> dates.</p>
         </div>
         <div class="feature-card">
           <div class="icon">◉</div>
-          <h3>See how your notes actually connect</h3>
-          <p><code>shiki graph</code> draws your <code>[[wikilink]]</code> network right in the
-          terminal — a deterministic, force-directed layout with hubs, edges, and orphans called
-          out. The links modal also surfaces "Mentions (unlinked)" — plain-text mentions you
-          probably meant to link — one keypress away from becoming a real backlink.</p>
+          <h3>See how notes connect</h3>
+          <p><code>shiki graph</code> draws your wikilink network right in the terminal.</p>
         </div>
         <div class="feature-card">
           <div class="icon">▤</div>
-          <h3>Real syntax highlighting for code in your notes</h3>
-          <p>Fenced code blocks render with actual per-token coloring in PREVIEW, matched to your
-          active theme's palette — in the terminal-inherit <code>default</code> theme, to your
-          terminal's own ANSI colors — not flat dimmed text. Mermaid fences get their own
-          accent treatment instead of blending into a plain blockquote.</p>
+          <h3>Real syntax highlighting</h3>
+          <p>Fenced code renders with your theme's own palette, not flat dimmed text.</p>
         </div>
         <div class="feature-card">
           <div class="icon">❯_</div>
-          <h3>A real CLI, not just a TUI with flags</h3>
-          <p><code>--json</code> on every read command, non-interactive note creation
-          (<code>--body</code>/<code>--stdin</code>/<code>--tags</code>, no <code>$EDITOR</code>
-          required), and scriptable tasks/graph output — built for cron jobs, status bars, and
-          shell pipelines, not just the terminal UI.</p>
+          <h3>A real CLI</h3>
+          <p><code>--json</code> everywhere, scriptable output, no <code>$EDITOR</code> needed.</p>
         </div>
         <div class="feature-card">
           <div class="icon">⇩</div>
-          <h3>Export and publish, your format</h3>
-          <p><code>shiki export</code> bundles a whole notebook into one self-contained HTML or
-          Markdown file. <code>shiki publish</code> goes further — a themed PDF (17 built-in
-          themes) rendered through <a href="https://github.com/sazardev/go-pretty-pdf"
-          target="_blank" rel="noopener">go-pretty-pdf</a>, fetched automatically the first time
-          you need it.</p>
+          <h3>Export and publish</h3>
+          <p>One self-contained HTML/Markdown export, or a themed PDF via
+          <a href="https://github.com/sazardev/go-pretty-pdf" target="_blank" rel="noopener">go-pretty-pdf</a>.</p>
         </div>
       </div>
     </div>
@@ -390,10 +344,7 @@
     <div class="container">
       <span class="eyebrow">Get started</span>
       <h2>Install</h2>
-      <p class="muted">However you like to install things, we've probably got you covered — a
-      package manager, one <code>cargo</code> command, or just the raw binary. Every tagged
-      release ships prebuilt for Linux, Windows, and macOS (Intel + Apple Silicon), checksums
-      included.</p>
+      <p class="muted">Prebuilt for Linux, Windows and macOS, checksums included.</p>
 
       <div class="install-grid">
         <div class="install-card">
@@ -402,7 +353,7 @@
             <pre>yay -S shiki-bin</pre>
             <button class="copy-btn" type="button" aria-label="Copy command">Copy</button>
           </div>
-          <p class="theme-note">or <code>yay -S shiki</code> to build from source instead of the prebuilt binary.</p>
+          <p class="theme-note">or <code>yay -S shiki</code> to build from source.</p>
         </div>
         <div class="install-card">
           <h3>Homebrew (macOS)</h3>
@@ -410,7 +361,7 @@
             <pre>brew install sazardev/shiki/shiki</pre>
             <button class="copy-btn" type="button" aria-label="Copy command">Copy</button>
           </div>
-          <p class="theme-note">Use the fully-qualified name — homebrew/core already has an unrelated formula also called <code>shiki</code>, and a plain <code>brew tap</code> + <code>brew install shiki</code> installs that one instead.</p>
+          <p class="theme-note">Use the full name: homebrew/core has an unrelated <code>shiki</code>.</p>
         </div>
         <div class="install-card">
           <h3>Cargo (any platform)</h3>
@@ -418,31 +369,12 @@
             <pre>cargo install shiki-cli shiki-mcp</pre>
             <button class="copy-btn" type="button" aria-label="Copy command">Copy</button>
           </div>
-          <p class="theme-note">Both binaries are installed; package managers and prebuilt archives already bundle both.</p>
-        </div>
-        <div class="install-card">
-          <h3>Scoop (Windows)</h3>
-          <div class="code-block">
-            <pre>scoop bucket add sazardev https://github.com/sazardev/shiki
-scoop install shiki</pre>
-            <button class="copy-btn" type="button" aria-label="Copy command">Copy</button>
-          </div>
-          <p class="theme-note">Getting <code>Couldn't find manifest for 'shiki'</code>? Run the
-          <code>scoop bucket add</code> line first if you haven't, or <code>scoop update</code> if
-          you added the bucket a while ago, then retry <code>scoop install shiki</code>.</p>
-        </div>
-        <div class="install-card">
-          <h3>Prebuilt binary</h3>
-          <p class="theme-note">
-            Grab the archive for your OS from the
-            <a href="https://github.com/sazardev/shiki/releases/latest">latest release</a>,
-            extract it, and put the binary on your <code>$PATH</code>.
-          </p>
+          <p class="theme-note">Installs both binaries.</p>
         </div>
       </div>
       <p class="muted" style="margin-top: 24px; font-size: 0.9rem;">
-        See the <a href="https://github.com/sazardev/shiki#install">full README</a> for every install method and
-        upgrade notes.
+        Scoop, prebuilt binaries and upgrade notes in the
+        <a href="https://github.com/sazardev/shiki#install">README</a>.
       </p>
     </div>
   </section>
@@ -452,11 +384,9 @@ scoop install shiki</pre>
       <span class="eyebrow">Learn more</span>
       <h2>Documentation</h2>
       <p class="muted" style="max-width: 56ch;">
-        Forgot a keybinding mid-flow? Need the exact shape of <code>config.toml</code>? It's all
-        here — every keybinding, every command, every option, on one page you can actually
-        search.
+        Every keybinding, command and <code>config.toml</code> option on one searchable page.
       </p>
-      <a class="btn btn-primary" href="documentation.html">Read the full documentation →</a>
+      <a class="btn btn-primary" href="documentation.html">Read the docs →</a>
     </div>
   </section>
 
@@ -465,14 +395,14 @@ scoop install shiki</pre>
       <span class="eyebrow">Thank you</span>
       <h2>Contributors</h2>
       <p class="muted">
-        shiki gets better every time someone outside the project jumps in — a pull request,
-        a bug report, an idea. If you've got one, we'd love to see it:
-        <a href="https://github.com/sazardev/shiki/blob/main/CONTRIBUTING.md">here's how to contribute →</a>
+        PRs, bug reports and ideas welcome.
+        <a href="https://github.com/sazardev/shiki/blob/main/CONTRIBUTING.md">How to contribute →</a>
       </p>
 
-      <div id="contributors-grid" class="contributors-grid">
+      <div id="contributors-grid" class="contributors-grid" data-limit="8">
         <p class="contributors-loading">Loading contributors…</p>
       </div>
+      <p class="see-more"><a href="contributors.html">See all contributors →</a></p>
     </div>
   </section>
 

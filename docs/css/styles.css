@@ -524,77 +524,153 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* The UA stylesheet's `[hidden] { display: none }` loses to any author rule
+   that sets `display` on the same element (`.swatch`, `.term-fallback`,
+   `.pill-button`, `.hero-demo-static`…), which silently broke every
+   `el.hidden = true` in main.js. One explicit rule fixes all of them. */
+[hidden] {
+  display: none !important;
 }
 
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
   font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 16px;
   background: var(--bg);
   color: var(--fg);
+  line-height: 1.7;
   transition: background-color 0.25s ease, color 0.25s ease;
-  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Fetch-driven prose (CHANGELOG.md, contributor names…) can contain long
+     unbreakable tokens; let them wrap instead of widening the page. */
+  overflow-wrap: break-word;
+}
+
+/* Respect the OS-level reduce-motion preference everywhere, not just for
+   the hero demo: no smooth scrolling, blinking cursor or hover transitions. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--bg);
 }
 
 a {
   color: var(--accent);
   text-decoration: none;
+  text-underline-offset: 3px;
 }
 
 a:hover {
   text-decoration: underline;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+img,
+video {
+  max-width: 100%;
+}
+
 .container {
-  max-width: 1100px;
+  width: 100%;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 28px;
 }
 
+/* Generous whitespace instead of a full-width rule between every section:
+   the eyebrow + heading rhythm already separates them, and a page with
+   eight stacked divider lines reads like a form, not a landing page. */
 section {
-  padding: 88px 0;
-  border-bottom: 1px solid var(--border);
+  padding: clamp(64px, 8vw, 104px) 0;
 }
 
-section:last-of-type {
-  border-bottom: none;
-}
-
-h1, h2, h3 {
+h1,
+h2,
+h3 {
   font-weight: 800;
-  letter-spacing: -0.02em;
-  margin: 0 0 16px;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  margin: 0 0 14px;
+  text-wrap: balance;
 }
 
 h2 {
-  font-size: 2rem;
-  color: var(--panel-title);
+  font-size: clamp(1.45rem, 2.6vw, 1.9rem);
+  color: var(--fg);
+}
+
+h3 {
+  font-size: 1.02rem;
+}
+
+p {
+  margin: 0 0 16px;
+  text-wrap: pretty;
+}
+
+p:last-child {
+  margin-bottom: 0;
 }
 
 .eyebrow {
   display: inline-block;
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .muted {
   color: var(--muted);
 }
 
-code, .code {
+code,
+.code {
   font-family: inherit;
   background: var(--selection);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 0.9em;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 0.86em;
+  /* Long paths/flags in changelog bullets and docs prose must wrap instead
+     of widening the page on narrow screens. */
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0;
+  font-family: inherit;
 }
 
 /* ==========================================================================
@@ -604,64 +680,87 @@ code, .code {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 24px;
-  background: var(--statusbar);
+  gap: 24px;
+  height: 62px;
+  padding: 0 28px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
+/* Frosted bar where the browser supports it; the opaque background above
+   is the fallback everywhere else. */
+@supports (backdrop-filter: blur(1px)) {
+  .topbar {
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+}
+
 .topbar .brand {
-  font-weight: 800;
-  font-size: 1.1rem;
-  color: var(--fg);
   display: flex;
   align-items: center;
   gap: 8px;
+  font-weight: 800;
+  font-size: 1.02rem;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  white-space: nowrap;
 }
 
 .topbar .brand .cursor {
   display: inline-block;
-  width: 10px;
-  height: 1.1em;
+  width: 8px;
+  height: 1.05em;
+  border-radius: 1px;
   background: var(--accent);
-  animation: blink 1.1s steps(1) infinite;
+  animation: blink 1.2s steps(1) infinite;
 }
 
 @keyframes blink {
-  50% { opacity: 0; }
+  50% {
+    opacity: 0;
+  }
 }
 
 .topbar nav {
   display: flex;
   align-items: center;
-  gap: 24px;
-  font-size: 0.9rem;
+  gap: clamp(12px, 1.5vw, 22px);
+  font-size: 0.84rem;
 }
 
 .topbar nav a {
   color: var(--muted);
+  transition: color 0.15s ease;
 }
 
 .topbar nav a:hover {
-  color: var(--accent);
+  color: var(--fg);
+  text-decoration: none;
 }
 
 /* Hidden on desktop — only shown (see the 900px media query below) once
    `.topbar nav` itself collapses, as the only remaining way to reach it. */
 .nav-toggle {
   display: none;
-  background: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  background: transparent;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--fg);
-  font-size: 1.1rem;
+  font-size: 1rem;
   line-height: 1;
-  padding: 8px 12px;
   cursor: pointer;
   font-family: inherit;
+  transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .nav-toggle:hover {
@@ -676,25 +775,34 @@ code, .code {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 12px 22px;
-  border-radius: 6px;
+  padding: 11px 20px;
+  border-radius: 8px;
   border: 1px solid var(--border);
-  font-weight: 700;
-  font-size: 0.95rem;
-  cursor: pointer;
   font-family: inherit;
+  font-weight: 700;
+  font-size: 0.88rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease,
+    border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:hover {
+  text-decoration: none;
 }
 
 .btn-primary {
   background: var(--accent);
   color: var(--bg);
   border-color: var(--accent);
+  box-shadow: 0 8px 24px -12px var(--accent);
 }
 
 .btn-primary:hover {
-  filter: brightness(1.08);
-  text-decoration: none;
+  transform: translateY(-1px);
+  filter: brightness(1.06);
 }
 
 .btn-ghost {
@@ -705,17 +813,16 @@ code, .code {
 .btn-ghost:hover {
   border-color: var(--accent);
   color: var(--accent);
-  text-decoration: none;
 }
 
 .pill {
   display: inline-block;
-  padding: 4px 12px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   color: var(--muted);
-  margin: 0 6px 6px 0;
+  margin: 0;
 }
 
 /* ==========================================================================
@@ -723,13 +830,29 @@ code, .code {
    ========================================================================== */
 
 .hero {
-  padding-top: 96px;
-  padding-bottom: 64px;
-  border-bottom: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+  padding: clamp(64px, 9vw, 104px) 0 clamp(48px, 7vw, 80px);
+}
+
+/* Soft accent glow behind the demo, so the top of the page has depth
+   without a hard separator line. Pure decoration, never intercepts clicks. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: -30% -10% auto;
+  height: 520px;
+  background: radial-gradient(
+    ellipse at 68% 15%,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    transparent 62%
+  );
+  pointer-events: none;
 }
 
 .hero .container {
-  max-width: 1280px;
+  position: relative;
+  max-width: 1200px;
 }
 
 .hero-grid {
@@ -737,14 +860,16 @@ code, .code {
   /* Screenshot column deliberately wider than the text column — the first
      thing a visitor should register is "this is a real, detailed terminal
      app", not a wall of marketing copy. */
-  grid-template-columns: 0.85fr 1.35fr;
-  gap: 56px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.25fr);
+  gap: clamp(32px, 5vw, 64px);
   align-items: center;
 }
 
 .hero h1 {
-  font-size: 3rem;
-  line-height: 1.08;
+  font-size: clamp(2.2rem, 4.6vw, 3.3rem);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  margin-bottom: 20px;
 }
 
 .hero h1 .hl {
@@ -752,29 +877,29 @@ code, .code {
 }
 
 .hero p.lead {
-  font-size: 1.15rem;
+  font-size: clamp(0.98rem, 1.15vw, 1.08rem);
   color: var(--muted);
-  max-width: 46ch;
-  margin-bottom: 32px;
+  max-width: 50ch;
+  margin-bottom: 28px;
 }
 
 .hero .cta {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .hero .install-hint {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--muted);
-  max-width: 420px;
+  max-width: 460px;
 }
 
 .install-hint-label {
-  font-size: 0.78rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   margin-bottom: 8px;
 }
 
@@ -786,36 +911,50 @@ code, .code {
   margin-bottom: 6px;
 }
 
+.install-more {
+  font-size: 0.8rem;
+}
+
 /* Fake terminal window chrome wrapping the real screenshots */
 .term-window {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
   background: var(--statusbar);
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.7);
 }
 
 .term-titlebar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 10px 14px;
   background: var(--statusbar);
   border-bottom: 1px solid var(--border);
 }
 
 .term-dot {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
+  opacity: 0.85;
 }
-.term-dot.red { background: var(--error); }
-.term-dot.yellow { background: var(--warning); }
-.term-dot.green { background: var(--success); }
+
+.term-dot.red {
+  background: var(--error);
+}
+
+.term-dot.yellow {
+  background: var(--warning);
+}
+
+.term-dot.green {
+  background: var(--success);
+}
 
 .term-titlebar .term-title {
-  margin-left: 10px;
-  font-size: 0.78rem;
+  margin-left: 8px;
+  font-size: 0.72rem;
   color: var(--muted);
 }
 
@@ -828,17 +967,20 @@ code, .code {
 }
 
 /* Reduced-motion handling for the hero demo: a `<video>` can't be paused,
-   so under `prefers-reduced-motion` the static screenshot replaces it (the
-   video element stays in the DOM but is hidden; both are children of
-   `.hero-demo`). */
-.hero-demo-static {
+   so under `prefers-reduced-motion` the static screenshot replaces it.
+   Scoped under `.hero-demo` (0,2,0) because `.term-window img` (0,1,1)
+   otherwise wins over a bare `.hero-demo-static` (0,1,0) and the screenshot
+   rendered under the video on every visit, not just reduced-motion ones. */
+.hero-demo .hero-demo-static {
   display: none;
 }
+
 @media (prefers-reduced-motion: reduce) {
   .hero-demo video {
     display: none;
   }
-  .hero-demo-static {
+
+  .hero-demo .hero-demo-static {
     display: block;
     width: 100%;
     height: auto;
@@ -846,28 +988,15 @@ code, .code {
   }
 }
 
-/* `.term-window img`'s own `display: block` above is more specific than the
-   browser's default `[hidden] { display: none }` UA rule, so without this,
-   toggling `img.hidden = true` in main.js did nothing visually — the real
-   screenshot from the last theme that had one stayed on screen, stacked
-   above #term-fallback, instead of being replaced by it. This is why
-   switching to a theme with no captured screenshot appeared to "not change
-   anything": the stale image was still there, just no longer the theme
-   actually selected. */
-.term-window img[hidden] {
-  display: none;
-}
-
 /* CSS-only fallback mockup, shown instead of a real screenshot for themes
    that don't have a captured top-level PNG yet (only the terminal-inherit
-   "default" theme, which has no fixed hex values to screenshot — the other
-   36 all have real captures) — showing a *real* screenshot baked with the
-   wrong theme's pixel colors would be more misleading than a simple live
-   mockup that genuinely recolors with the CSS variables above. */
+   "default" theme, which has no fixed hex values to screenshot). Showing a
+   *real* screenshot baked with the wrong theme's pixel colors would be more
+   misleading than a simple live mockup that genuinely recolors with the
+   CSS variables above. */
 .term-fallback {
   display: grid;
   grid-template-columns: 1fr 1.4fr 1.8fr;
-  gap: 0;
   background: var(--bg);
   min-height: 260px;
   font-size: 0.82rem;
@@ -899,7 +1028,7 @@ code, .code {
   background: var(--selection);
   padding: 3px 6px;
   margin: 0 -6px;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .tf-line {
@@ -913,33 +1042,49 @@ code, .code {
 
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   margin-top: 40px;
 }
 
 .feature-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
+  border-radius: 12px;
+  padding: 24px 22px;
+  background: transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.feature-card:hover {
+  border-color: var(--accent);
   background: var(--statusbar);
+  transform: translateY(-2px);
 }
 
 .feature-card .icon {
-  font-size: 1.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--selection);
   color: var(--accent);
-  margin-bottom: 12px;
+  font-size: 1rem;
+  margin-bottom: 14px;
 }
 
 .feature-card h3 {
-  font-size: 1.05rem;
+  font-size: 1rem;
   margin-bottom: 8px;
   color: var(--fg);
 }
 
 .feature-card p {
   color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
+  line-height: 1.65;
   margin: 0;
 }
 
@@ -950,23 +1095,26 @@ code, .code {
 .theme-family-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
+  gap: 6px;
+  margin-top: 24px;
 }
 
 .family-tab {
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: transparent;
   cursor: pointer;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-family: inherit;
   color: var(--muted);
+  transition: color 0.15s ease, border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .family-tab:hover {
   color: var(--fg);
+  border-color: var(--accent);
 }
 
 .family-tab.active {
@@ -979,22 +1127,24 @@ code, .code {
 .theme-swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin: 28px 0 36px;
+  gap: 8px;
+  margin: 24px 0 32px;
 }
 
 .swatch {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 7px;
+  padding: 7px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--statusbar);
+  background: transparent;
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   color: var(--muted);
   font-family: inherit;
+  transition: color 0.15s ease, border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .swatch:hover {
@@ -1005,48 +1155,50 @@ code, .code {
 .swatch.active {
   border-color: var(--accent);
   color: var(--fg);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .swatch .dot {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  flex: none;
 }
 
 .theme-note {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--muted);
   margin-top: 12px;
 }
 
 /* ==========================================================================
    Template picker section — same chip-row-plus-live-preview shape as the
-   theme swatches above (`.swatch`/`.theme-swatches`), just previewing a
-   template's raw markdown instead of a screenshot. `.template-chip` is a
-   distinct class rather than reusing `.swatch` since it has no color dot
-   and its "active" state doesn't repaint the whole page the way a theme
-   pick does — it only swaps the one preview block below it.
+   theme swatches above, just previewing a template's raw markdown instead
+   of a screenshot. `.template-chip` is a distinct class rather than
+   reusing `.swatch` since it has no color dot and its "active" state
+   doesn't repaint the whole page the way a theme pick does.
    ========================================================================== */
 
 .template-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   margin: 28px 0 20px;
 }
 
 .template-chip {
-  padding: 8px 16px;
+  padding: 7px 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--statusbar);
+  background: transparent;
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: var(--muted);
   font-family: inherit;
+  transition: color 0.15s ease, border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .template-chip:hover {
@@ -1063,15 +1215,14 @@ code, .code {
 /* Lives inside the same `.term-window` chrome the Themes section's
    screenshot does (3 dots + titlebar) — a realistic rendered note (real
    YAML frontmatter + body, `{{title}}`/`{{date}}` already substituted),
-   not the raw `.md` template source, so this matches what actually lands
-   on disk (see `Note::to_file_contents`, shiki-core/src/note.rs). */
+   not the raw `.md` template source. */
 .template-preview {
   margin: 0;
   padding: 18px 20px;
   min-height: 220px;
   background: var(--bg);
-  font-size: 0.85rem;
-  line-height: 1.65;
+  font-size: 0.84rem;
+  line-height: 1.7;
   overflow-x: auto;
   white-space: pre-wrap;
 }
@@ -1090,21 +1241,30 @@ code, .code {
 
 .install-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
   margin-top: 32px;
 }
 
 .install-card {
+  /* Grid items default to min-width: auto (their min-content width), which
+     let the long commands inside push the page wider than the viewport
+     instead of scrolling within the card's own <pre>. */
+  min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 20px;
-  background: var(--statusbar);
+  border-radius: 12px;
+  padding: 22px;
+  background: transparent;
+  transition: border-color 0.15s ease;
+}
+
+.install-card:hover {
+  border-color: var(--accent);
 }
 
 .install-card h3 {
-  font-size: 0.95rem;
-  margin-bottom: 10px;
+  font-size: 0.92rem;
+  margin-bottom: 12px;
   color: var(--fg);
 }
 
@@ -1112,12 +1272,13 @@ code, .code {
 .quick-install pre {
   margin: 0;
   overflow-x: auto;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  line-height: 1.6;
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 12px 56px 12px 12px;
+  border-radius: 8px;
+  padding: 12px 52px 12px 14px;
 }
 
 .code-block {
@@ -1126,17 +1287,18 @@ code, .code {
 
 .copy-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 4px 10px;
-  font-size: 0.72rem;
+  top: 7px;
+  right: 7px;
+  padding: 3px 9px;
+  font-size: 0.68rem;
   font-family: inherit;
   font-weight: 700;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px solid var(--border);
   background: var(--statusbar);
   color: var(--muted);
   cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .copy-btn:hover {
@@ -1151,7 +1313,7 @@ code, .code {
 
 .copy-btn-inline {
   position: static;
-  margin-left: 4px;
+  margin-left: 6px;
   vertical-align: middle;
 }
 
@@ -1170,19 +1332,16 @@ code, .code {
   margin-right: auto;
 }
 
+.docs-cta p {
+  max-width: 56ch;
+}
+
 .docs-cta .btn {
   margin-top: 20px;
 }
 
 /* ==========================================================================
-   Reference tables (documentation.html's keybinding/config/CLI tables) —
-   `.ref-table` had no rule here at all before, so long cells (a keybinding's
-   description column especially) forced the whole page to scroll
-   horizontally instead of just the table, unlike every other wide-content
-   block on the site (`.install-card pre` above, `.code-block`). `display:
-   block` + `overflow-x: auto` on the table itself needs no wrapper element
-   in the markup — same "scroll the element itself" trick `.install-card
-   pre` already uses.
+   Reference tables (documentation.html's keybinding/config/CLI tables)
    ========================================================================== */
 
 .ref-table {
@@ -1191,12 +1350,12 @@ code, .code {
   width: 100%;
   border-collapse: collapse;
   margin: 16px 0;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 .ref-table th,
 .ref-table td {
-  padding: 8px 14px;
+  padding: 9px 14px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
@@ -1209,15 +1368,15 @@ code, .code {
 .ref-table th {
   color: var(--muted);
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 
 .ref-table td code {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   padding: 1px 6px;
   font-size: 0.85em;
 }
@@ -1251,7 +1410,7 @@ code, .code {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: 140px;
+  width: 132px;
   text-decoration: none;
   color: var(--fg);
 }
@@ -1270,16 +1429,17 @@ code, .code {
 
 .contributor-name {
   font-weight: 700;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
 }
 
 .contributor-stats {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   text-align: center;
 }
 
-.contributors-loading, .contributors-error {
+.contributors-loading,
+.contributors-error {
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -1300,7 +1460,7 @@ code, .code {
 }
 
 .version-jump label {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 
@@ -1308,22 +1468,24 @@ code, .code {
   background: var(--statusbar);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 10px;
+  border-radius: 8px;
+  padding: 7px 10px;
   font-family: inherit;
-  font-size: 0.85rem;
-  max-width: 260px;
+  font-size: 0.82rem;
+  max-width: 280px;
 }
 
 /* .changelog-body is shared by the full on-page section (#changelog-content)
    and the version-pill popover's body (#version-popover-content) — both
    render the exact same renderChangelog() output, just at different sizes/
-   max-version counts, so they render it with the same rules rather than
-   two independently-maintained copies. */
+   max-version counts, so they render it with the same rules. */
 .changelog-body h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   color: var(--accent);
-  font-size: 1.1rem;
-  margin: 32px 0 6px;
+  font-size: 1.05rem;
+  margin: 32px 0 8px;
 }
 
 .changelog-body h3:first-child {
@@ -1332,16 +1494,16 @@ code, .code {
 
 .changelog-body .cl-date {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 400;
 }
 
 .changelog-body h4 {
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--muted);
-  margin: 16px 0 6px;
+  margin: 18px 0 6px;
 }
 
 .changelog-body ul {
@@ -1351,14 +1513,15 @@ code, .code {
 
 .changelog-body li {
   margin-bottom: 6px;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 .changelog-body li::marker {
   color: var(--accent);
 }
 
-.changelog-loading, .changelog-error {
+.changelog-loading,
+.changelog-error {
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -1368,20 +1531,12 @@ code, .code {
 }
 
 /* Permalink glyph next to each version's h3 in the live-rendered changelog
-   (renderChangelog() in main.js) — links to the static, per-version share
-   page (docs/changelog/{version}.html) generated by
-   scripts/generate_release_pages.py. Hidden until hover/focus of the
-   heading itself, same "don't clutter the default view" treatment anchor
-   links get on most docs sites. */
-.changelog-body h3 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
+   (renderChangelog() in main.js) — hidden until hover/focus of the heading
+   itself, same "don't clutter the default view" treatment anchor links get
+   on most docs sites. */
 .cl-permalink {
   opacity: 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--muted);
   text-decoration: none;
 }
@@ -1401,10 +1556,10 @@ code, .code {
 .release-share-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
   margin-top: 20px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .release-share-label {
@@ -1414,7 +1569,7 @@ code, .code {
 .release-share-link {
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 4px 10px;
 }
 
@@ -1431,14 +1586,14 @@ code, .code {
 }
 
 .release-shot {
-  flex: 0 0 380px;
+  flex: 0 0 360px;
   position: sticky;
-  top: 90px;
+  top: 84px;
 }
 
 .release-shot-frame {
-  border: 2px solid var(--accent);
-  border-radius: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
 }
@@ -1500,10 +1655,7 @@ code, .code {
 
 .pill-button {
   /* Reset the browser's own <button> chrome (UA-default background/box
-     shadow, line-height) that .pill's rules don't touch — without this the
-     chip rendered as a plain white system button, with its text sitting
-     off-center relative to the pill shape, on top of whatever `color`
-     .pill actually set. */
+     shadow, line-height) that .pill's rules don't touch. */
   appearance: none;
   -webkit-appearance: none;
   background: transparent;
@@ -1512,7 +1664,7 @@ code, .code {
   line-height: 1;
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .pill-button:hover,
@@ -1535,10 +1687,10 @@ code, .code {
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.5);
   padding: 16px 18px;
-  z-index: 20;
+  z-index: 30;
   text-align: left;
 }
 
@@ -1550,7 +1702,7 @@ code, .code {
   padding-bottom: 10px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 .version-popover-header strong {
@@ -1558,7 +1710,7 @@ code, .code {
 }
 
 .version-popover-header a {
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   white-space: nowrap;
 }
 
@@ -1566,34 +1718,31 @@ code, .code {
   margin-top: 0;
 }
 
-/* No dedicated narrow-viewport rule for .version-popover: it's positioned
-   relative to `.version-chip-wrap` (`position: relative`, stretched to the
-   mobile nav's full width by the flex-column `.topbar nav` below 900px —
-   see Responsive), so `right: 0` above still lands it within the viewport
-   once the hamburger menu is opened. It used to be true that `.topbar nav`
-   was unconditionally `display: none` below 900px, making the popover
-   unreachable at that width entirely — that stopped being the case once
-   the mobile nav got a working toggle (`#nav-toggle`/`.nav-open` in
-   main.js/styles.css); closing that menu (link click or Escape) also
-   closes this popover via `initNavToggle`, so it can't reappear
-   already-open next time the menu is opened. */
-
 /* ==========================================================================
    Footer
    ========================================================================== */
 
 footer.site-footer {
-  padding: 48px 0;
+  padding: 44px 0 48px;
   text-align: center;
+  border-top: 1px solid var(--border);
 }
 
 footer.site-footer .footer-links {
   display: flex;
   justify-content: center;
-  gap: 24px;
+  gap: 22px;
   margin-bottom: 16px;
   flex-wrap: wrap;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
+}
+
+footer.site-footer .footer-links a {
+  color: var(--muted);
+}
+
+footer.site-footer .footer-links a:hover {
+  color: var(--fg);
 }
 
 footer.site-footer .coffee-link {
@@ -1603,28 +1752,143 @@ footer.site-footer .coffee-link {
 
 footer.site-footer small {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
+}
+
+/* ==========================================================================
+   Motion
+   ========================================================================== */
+
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Staggered entrance for the hero only: everything below the fold fades in
+   when it's actually scrolled into view instead (initScrollReveal in
+   main.js). */
+.hero h1,
+.hero p.lead,
+.hero .cta,
+.hero .install-hint,
+.hero .term-window {
+  animation: hero-in 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.hero h1 {
+  animation-delay: 0.05s;
+}
+
+.hero p.lead {
+  animation-delay: 0.12s;
+}
+
+.hero .cta {
+  animation-delay: 0.19s;
+}
+
+.hero .install-hint {
+  animation-delay: 0.26s;
+}
+
+.hero .term-window {
+  animation-delay: 0.15s;
+}
+
+/* The glow behind the hero drifts very slowly so the top of the page feels
+   alive without anything moving that a reader has to track. */
+@keyframes glow-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-2.5%, 3.5%, 0) scale(1.06);
+  }
+}
+
+.hero::before {
+  animation: glow-drift 18s ease-in-out infinite;
+}
+
+/* Scroll reveal: main.js adds `.reveal` only when IntersectionObserver is
+   available and reduced motion isn't requested, so no-JS visitors and
+   reduced-motion users never see hidden content. `--reveal-i` staggers
+   siblings (cards within a grid). */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.55s cubic-bezier(0.2, 0.7, 0.3, 1),
+    transform 0.55s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition-delay: calc(var(--reveal-i, 0) * 45ms);
+}
+
+.reveal.in-view {
+  opacity: 1;
+  transform: none;
+}
+
+/* Animated underline on the nav links. */
+.topbar nav a {
+  position: relative;
+}
+
+.topbar nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 100%;
+  bottom: -4px;
+  height: 1px;
+  background: var(--accent);
+  transition: right 0.2s ease;
+}
+
+.topbar nav a:hover::after {
+  right: 0;
+}
+
+/* The icon lifts with the card instead of staying flat. */
+.feature-card .icon {
+  transition: transform 0.2s ease;
+}
+
+.feature-card:hover .icon {
+  transform: translateY(-2px) scale(1.08);
 }
 
 /* ==========================================================================
    Responsive
    ========================================================================== */
 
+@media (max-width: 1024px) {
+  .features-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
+  /* minmax(0, …) rather than a bare 1fr: a `1fr` track has an `auto`
+     minimum, so the long code lines inside install cards pushed the whole
+     page wider than a 390px viewport instead of scrolling inside the card. */
   .hero-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .features-grid, .install-grid {
-    grid-template-columns: 1fr;
+
+  .install-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .hero h1 {
-    font-size: 2.2rem;
-  }
+
   .nav-toggle {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
+
   .topbar nav {
     display: none;
     position: absolute;
@@ -1632,23 +1896,187 @@ footer.site-footer small {
     left: 0;
     right: 0;
     flex-direction: column;
+    align-items: stretch;
     gap: 0;
-    padding: 8px 24px 16px;
-    background: var(--statusbar);
+    max-height: calc(100vh - 62px);
+    overflow-y: auto;
+    padding: 8px 20px 16px;
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
+    box-shadow: 0 24px 40px -24px rgba(0, 0, 0, 0.5);
   }
+
   .topbar nav.nav-open {
     display: flex;
   }
+
   .topbar nav a {
-    padding: 10px 0;
+    padding: 11px 0;
     border-bottom: 1px solid var(--border);
   }
+
+  .topbar nav a::after {
+    display: none;
+  }
+
   .topbar nav a:last-of-type {
     border-bottom: none;
   }
+
   .topbar nav .version-chip-wrap {
-    padding: 10px 0;
+    padding: 11px 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .container,
+  .topbar {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .features-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   Gallery pages (themes.html / templates.html / contributors.html) and the
+   "see more" links that point at them from the landing page.
+   ========================================================================== */
+
+.see-more {
+  margin-top: 18px;
+  font-size: 0.88rem;
+}
+
+.theme-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  margin-top: 32px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-card .term-window {
+  display: block;
+  box-shadow: none;
+  transition: border-color 0.15s ease, transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.theme-card:hover .term-window {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.theme-card[aria-pressed="true"] .term-window {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-card .term-window img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--bg);
+}
+
+.theme-card .term-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.theme-card-label .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+/* Compact mockup for the terminal-inherit "default" theme, which has no
+   captured screenshot (same reasoning as #term-fallback on the landing). */
+.theme-card-mockup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 170px;
+  padding: 14px 16px;
+  background: var(--bg);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.theme-card-mockup .tcm-title {
+  color: var(--panel-title);
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.theme-card-mockup .tcm-title:first-child {
+  margin-top: 0;
+}
+
+.theme-card-mockup .tcm-active {
+  color: var(--fg);
+  background: var(--selection);
+  border-radius: 3px;
+  padding: 1px 5px;
+  margin: 0 -5px;
+}
+
+.template-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.template-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--statusbar);
+}
+
+.template-card h3 {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.template-card .template-preview {
+  min-height: 0;
+}
+
+@media (max-width: 800px) {
+  .theme-gallery,
+  .template-gallery {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1661,9 +2089,9 @@ footer.site-footer small {
 
 .press-copy-block {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 16px 20px;
-  background: var(--statusbar);
+  background: transparent;
   margin-bottom: 16px;
 }
 
@@ -1676,7 +2104,7 @@ footer.site-footer small {
 }
 
 .press-copy-header h3 {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1712,9 +2140,9 @@ footer.site-footer small {
 
 .press-asset-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 20px;
-  background: var(--statusbar);
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1769,7 +2197,7 @@ footer.site-footer small {
   display: block;
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   margin-bottom: 8px;
 }
 

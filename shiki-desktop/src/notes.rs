@@ -20,7 +20,26 @@ use shiki_core::{daily, templates};
 use crate::commands::AppState;
 
 fn get_notebook(state: &AppState, name: &str) -> Result<shiki_core::Notebook, String> {
-    state.store().get(name).map_err(|e| e.to_string())
+    let nb = state.store().get(name).map_err(|e| e.to_string())?;
+    // Attach this session's passphrase (if the notebook was unlocked) so
+    // every note operation below transparently reads/writes plaintext.
+    Ok(state.with_cached_crypto(nb))
+}
+
+/// Every notebook with the session's crypto attached where available.
+/// Encrypted notebooks that aren't unlocked are skipped: their ciphertext
+/// can't be read, and one locked notebook shouldn't fail a search/tasks/
+/// query across all the others (same "skip what can't be touched" rule the
+/// TUI's cross-notebook views use).
+fn readable_notebooks(state: &AppState) -> Result<Vec<shiki_core::Notebook>, String> {
+    let all = state.store().list().map_err(|e| e.to_string())?;
+    Ok(all
+        .into_iter()
+        .filter(|nb| {
+            !state.config().encrypt_for(&nb.name) || state.cached_passphrase(&nb.name).is_some()
+        })
+        .map(|nb| state.with_cached_crypto(nb))
+        .collect())
 }
 
 /// Frontmatter date formatted as `YYYY-MM-DD` for sorting/display.
@@ -57,7 +76,7 @@ fn note_info(note: &Note) -> NoteInfo {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_notes(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -74,7 +93,7 @@ pub struct NoteContent {
     pub frontmatter: Frontmatter,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_note(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -287,7 +306,7 @@ pub struct CloneResult {
 /// notebook was still genuinely created at that point (same "don't fail the
 /// whole operation over a partial step" reasoning `App::create_notebook_from_url`
 /// already uses) — the frontend should still refresh its notebook list either way.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_notebook_from_url(
     state: tauri::State<'_, AppState>,
     url: String,
@@ -337,7 +356,7 @@ pub enum AdoptFolderResult {
 /// `App::finish_notebook_adopt`, except the path always arrives already
 /// resolved (the frontend gets it from a native folder-picker dialog, so
 /// there's no `~`/`./` shorthand to expand here).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn adopt_notebook_folder(
     state: tauri::State<'_, AppState>,
     path: String,
@@ -384,7 +403,7 @@ pub struct SearchResult {
     pub score: u32,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_notes(
     state: tauri::State<'_, AppState>,
     query: String,
@@ -394,7 +413,7 @@ pub fn search_notes(
     let mut out = Vec::new();
     let notebooks: Vec<shiki_core::Notebook> = match notebook {
         Some(name) => vec![get_notebook(&state, &name)?],
-        None => state.store().list().map_err(|e| e.to_string())?,
+        None => readable_notebooks(&state)?,
     };
     for nb in notebooks {
         let notes = nb.list_notes().map_err(|e| e.to_string())?;
@@ -423,7 +442,7 @@ pub struct RenderedNote {
     pub root: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn render_note(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -481,7 +500,7 @@ pub struct GitStatus {
     pub remote: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_status(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -502,19 +521,61 @@ pub fn git_status(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_commit(
     state: tauri::State<'_, AppState>,
     notebook: String,
     message: String,
 ) -> Result<String, String> {
     let nb = get_notebook(&state, &notebook)?;
+    let cfg = state.config();
     let committed = git::commit_all(&nb.path, &message).map_err(|e| e.to_string())?;
-    Ok(if committed {
-        "committed".into()
+    let mut msg = if committed {
+        "committed"
     } else {
-        "nothing to commit".into()
-    })
+        "nothing to commit"
+    }
+    .to_string();
+    // `s` mirrors the TUI's sync: commit, then push when the notebook's
+    // resolved auto_push policy says so.
+    if cfg.sync_for(&notebook).auto_push {
+        msg.push_str(&push_tail(&cfg, &nb.path));
+    }
+    Ok(msg)
+}
+
+/// Commit + always push, ignoring `auto_push` — the TUI's `PushNotebook`
+/// ("sync + push now" override). The desktop used to map that action to
+/// the plain commit command, so "push" silently never pushed.
+#[tauri::command(async)]
+pub fn git_push(
+    state: tauri::State<'_, AppState>,
+    notebook: String,
+    message: String,
+) -> Result<String, String> {
+    let nb = get_notebook(&state, &notebook)?;
+    let cfg = state.config();
+    let committed = git::commit_all(&nb.path, &message).map_err(|e| e.to_string())?;
+    let mut msg = if committed {
+        "committed"
+    } else {
+        "nothing to commit"
+    }
+    .to_string();
+    msg.push_str(&push_tail(&cfg, &nb.path));
+    Ok(msg)
+}
+
+/// Shared tail of sync/push: describe the push outcome on one line instead
+/// of failing an operation whose commit already succeeded.
+fn push_tail(cfg: &Config, nb_path: &Path) -> String {
+    if git::remote_url(nb_path).is_none() {
+        return "; no remote configured".to_string();
+    }
+    match git::push(nb_path, &cfg.git.remote) {
+        Ok(()) => "; pushed".to_string(),
+        Err(e) => format!("; push error: {e}"),
+    }
 }
 
 /// Describes a `git::PullOutcome` in one line for a status message —
@@ -522,7 +583,7 @@ pub fn git_commit(
 /// the desktop app has no merge-conflict resolver UI yet (unlike the TUI's
 /// dedicated modal): a caller sees a clear "resolve in the TUI/CLI for now"
 /// instead of a half-merged working tree with no way to act on it here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pull_notebook(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -550,7 +611,7 @@ pub struct PullAllResult {
     pub message: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pull_all_notebooks(state: tauri::State<'_, AppState>) -> Result<Vec<PullAllResult>, String> {
     let cfg = state.config();
     let remote = cfg.git.remote.clone();
@@ -595,10 +656,10 @@ pub struct TaskRow {
     pub due: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_tasks(state: tauri::State<'_, AppState>) -> Result<Vec<TaskRow>, String> {
     let mut out = Vec::new();
-    for nb in state.store().list().map_err(|e| e.to_string())? {
+    for nb in readable_notebooks(&state)? {
         let notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
         for note in &notes {
             let location = shiki_core::tasks::location_of(&nb, note);
@@ -651,7 +712,7 @@ pub struct LinksInfo {
 /// what `list_notes` already shows in NOTES), not the TUI's full
 /// cross-notebook fallback (`resolve_one_global`) — a smaller but honest
 /// subset rather than a half-built cross-notebook resolver.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_links(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -704,7 +765,7 @@ pub struct RevisionInfo {
     pub message: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn note_history(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -784,7 +845,7 @@ pub struct DiffLineInfo {
 /// caller treats as "fall back to history" (same as the TUI's `d`: "shows
 /// the selected note's pending changes... when the note has nothing
 /// uncommitted it opens the version history instead").
-#[tauri::command]
+#[tauri::command(async)]
 pub fn working_diff(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -815,7 +876,7 @@ pub struct TreeNote {
 /// (there's no folder-drilling UI in the desktop app yet), so this is the
 /// one place a nested note becomes reachable at all without already
 /// knowing its path.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notebook_tree(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -856,14 +917,21 @@ pub struct QueryRowInfo {
 /// re-run-per-keystroke shape the TUI's query modal uses. `fields` is
 /// flattened from `serde_yaml::Mapping` to a plain string map — simpler to
 /// render in a table than round-tripping YAML scalar types through IPC.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn run_note_query(
     state: tauri::State<'_, AppState>,
     query: String,
     notebook: Option<String>,
 ) -> Result<Vec<QueryRowInfo>, String> {
     let q = shiki_core::query::parse(&query).map_err(|e| e.to_string())?;
-    let pool = state.store().all_notes().map_err(|e| e.to_string())?;
+    // Same pool shape as NotebookStore::all_notes, but per notebook so the
+    // session's passphrase can be attached and locked notebooks skipped.
+    let mut pool = Vec::new();
+    for nb in readable_notebooks(&state)? {
+        for note in nb.all_notes_recursive().map_err(|e| e.to_string())? {
+            pool.push((nb.clone(), note));
+        }
+    }
     let today = chrono::Local::now().date_naive();
     let rows = shiki_core::query::run_query(&pool, &q, notebook.as_deref(), today);
     Ok(rows
@@ -902,7 +970,7 @@ pub fn run_note_query(
 /// `exports/` directory rather than writing into the notebook's own
 /// (git-tracked) folder — an export bundle isn't a note and shouldn't end
 /// up committed by the next auto-sync.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn export_notebook(
     state: tauri::State<'_, AppState>,
     notebook: String,
@@ -941,7 +1009,7 @@ pub fn export_notebook(
 /// genuinely take a few seconds (fetching the renderer binary on a cold
 /// cache) — the caller should show it as in-flight, not assume it returns
 /// instantly the way `export_notebook` does.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn publish_notebook(
     state: tauri::State<'_, AppState>,
     notebook: String,

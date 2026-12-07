@@ -19,6 +19,11 @@
   let listEl: HTMLDivElement | undefined = $state();
   let seq = 0;
 
+  // A broad query over every notebook can match thousands of notes; the
+  // list scrolls forever and rendering all of them stalls the input.
+  const MAX_ROWS = 200;
+  const visible = $derived(results.slice(0, MAX_ROWS));
+
   async function runSearch(q: string) {
     const mySeq = ++seq;
     if (!q.trim()) {
@@ -48,6 +53,11 @@
   });
 
   $effect(() => {
+    // A narrowing query can leave the selection past the end of the list.
+    if (selected >= visible.length) selected = Math.max(0, visible.length - 1);
+  });
+
+  $effect(() => {
     if (input.overlay === "globalSearch") {
       query = "";
       results = [];
@@ -72,29 +82,42 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    // Same stopPropagation reasoning as WhichKey.svelte: the key that
+    // accepts a result is still bubbling to `window` when the overlay
+    // closes, so the panel behind it must not also act on it.
+    const handled = (fn: () => void) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    };
     switch (e.key) {
       case "Escape":
-        e.preventDefault();
-        close();
-        return;
+        return handled(close);
       case "Enter":
-        e.preventDefault();
-        accept(selected);
-        return;
+        return handled(() => accept(selected));
       case "ArrowDown":
-        e.preventDefault();
-        selected = Math.min(selected + 1, results.length - 1);
-        return;
+        return handled(() => (selected = Math.min(selected + 1, visible.length - 1)));
       case "ArrowUp":
-        e.preventDefault();
-        selected = Math.max(selected - 1, 0);
-        return;
+        return handled(() => (selected = Math.max(selected - 1, 0)));
     }
   }
 </script>
 
 {#if input.overlay === "globalSearch"}
-  <div class="gs-backdrop" onclick={(e) => e.target === e.currentTarget && close()}>
+  <div
+    class="gs-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Global search"
+    tabindex="-1"
+    onclick={(e) => e.target === e.currentTarget && close()}
+    onkeydown={(e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    }}
+  >
     <div class="gs-panel">
       <input
         bind:this={inputEl}
@@ -104,7 +127,7 @@
         class="gs-input"
       />
       <div class="gs-list" bind:this={listEl}>
-        {#each results as hit, i (hit.notebook + hit.path)}
+        {#each visible as hit, i (hit.notebook + hit.path)}
           <button
             type="button"
             class="gs-row"
@@ -118,6 +141,9 @@
         {:else}
           <div class="gs-empty">{query.trim() ? "no matches" : "type to search"}</div>
         {/each}
+        {#if results.length > visible.length}
+          <div class="gs-empty">{results.length - visible.length} more matches — refine the query</div>
+        {/if}
       </div>
     </div>
   </div>

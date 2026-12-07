@@ -36,6 +36,24 @@ function build(state: EditorState): DecorationSet {
   return Decoration.set(lines.map((n) => frontmatterLineDeco.range(state.doc.line(n).from)));
 }
 
+/// Cursor position right after a leading frontmatter block (the first line
+/// of the body), or 0 when there is none. The editor should open here, not
+/// at position 0: typing at the very start silently corrupts the metadata
+/// (the `---` no longer opens the file, so it renders as content and the
+/// fields are lost). Same `---`-delimited convention as the decoration
+/// above, so both agree on what counts as frontmatter.
+export function bodyStart(text: string): number {
+  const lines = text.split("\n");
+  if (lines.length < 2 || lines[0].trim() !== "---") return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].trim() === "---") {
+      const pos = lines.slice(0, i + 1).join("\n").length + 1; // after the closing line's newline
+      return Math.min(pos, text.length);
+    }
+  }
+  return 0;
+}
+
 export const frontmatterField = StateField.define<DecorationSet>({
   create: build,
   update(deco, tr) {

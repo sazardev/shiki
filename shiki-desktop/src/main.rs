@@ -8,6 +8,7 @@
 mod attachments;
 mod commands;
 mod notes;
+mod security;
 mod spell;
 
 fn main() {
@@ -27,6 +28,7 @@ fn main() {
             commands::rename_notebook,
             commands::delete_notebook,
             commands::get_theme_css,
+            commands::effective_theme_name,
             commands::get_app_version,
             commands::list_themes,
             commands::set_theme,
@@ -48,6 +50,7 @@ fn main() {
             notes::render_note,
             notes::git_status,
             notes::git_commit,
+            notes::git_push,
             notes::pull_notebook,
             notes::pull_all_notebooks,
             notes::set_notebook_remote,
@@ -71,7 +74,31 @@ fn main() {
             spell::spell_check,
             spell::spell_suggestions,
             attachments::save_pasted_image,
+            security::unlock_notebook,
+            security::unlock_notebook_from_keyring,
+            security::lock_notebook,
+            security::lock_all_notebooks,
+            security::unlocked_notebooks,
+            security::keyring_available,
+            security::keyring_has,
+            security::keyring_forget,
         ])
+        .setup(|app| {
+            // The asset protocol is how the webview displays note images and
+            // attachments, but a blanket `**` scope let any path on the
+            // machine be read if the webview were ever compromised. The
+            // static scope in tauri.conf.json now only covers shiki's own
+            // data dir; notebooks registered at custom absolute paths are
+            // allowed explicitly here, at runtime, from the same config the
+            // store itself uses.
+            use tauri::Manager;
+            let state = app.state::<commands::AppState>();
+            let scope = app.asset_protocol_scope();
+            for path in state.store().custom_paths.values() {
+                let _ = scope.allow_directory(path, true);
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running shiki desktop");
 }

@@ -6,6 +6,46 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-06
+
+### Added
+
+- **The desktop app can open encrypted notebooks.** Selecting one prompts for its passphrase,
+  verified against the notebook's canary file and held only in the Rust process's memory for the
+  session (never sent back to the webview, never logged). Every note command resolves through that
+  cache, and cross-notebook views (search, tasks, queries) skip notebooks that are still locked
+  instead of failing.
+- **Optional "remember in the system keyring"** on unlock, via libsecret's `secret-tool` (no new
+  Rust dependency), with a "Use system keyring" shortcut and a way to forget a saved passphrase.
+  Real WebAuthn passkeys aren't available to a WebKitGTK webview, so the OS keyring is the closest
+  honest integration.
+- **Idle auto-lock for the desktop app.** After five minutes without input the cached passphrases
+  are dropped and a full-window lock screen asks for them again (or unlocks from the keyring); a
+  per-notebook lock button does the same on demand.
+- **Desktop command palette.** `?` or `Ctrl/Cmd+K` now runs any action, jumps to a note or switches
+  notebook from one filterable list, and `j`/`k` keep the selected row in view.
+- **Desktop session state and caching.** The last notebook and note, sort order and "show dates"
+  are restored on the next launch; notes lists and rendered notes are cached with
+  stale-while-revalidate, and long lists paginate in as you scroll instead of mounting every row.
+- **The dataview query panel** now shows each row's title, location and frontmatter fields, a row
+  count, and context-aware syntax completion (Tab).
+- **System → auto row in the desktop theme picker**, so `theme.name = "auto"` can be selected again
+  after picking a concrete theme.
+
+### Changed
+
+- **Desktop startup is non-blocking.** IO-heavy Tauri commands run off the window thread (the
+  window no longer freezes while a notebook loads, a pull runs or a passphrase is derived), the
+  shell paints as soon as the notebook list arrives, notes stream in right after (preloaded in
+  parallel), and the update check and editor preload wait for idle time.
+- **Desktop theming is precise now.** `[theme.overrides]`, per-notebook `theme_name`/
+  `theme_overrides` and `theme.name = "auto"` are honored by the window (previously ignored), the
+  picker opens on the effective theme, and the last palette is painted before the UI mounts so
+  startup doesn't flash the fallback theme.
+- The docs site was redesigned, with dedicated themes, templates and contributors pages and a
+  custom-domain route declared in `wrangler.jsonc`.
+- Routine Cargo and Tauri JS dependency updates.
+
 ### Fixed
 
 - **Image paste now works with the default config and on Windows Terminal.** `paste_images` no
@@ -16,6 +56,19 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
   builds that swallow `Alt+V` as well. An empty bracketed paste still probes for an image on Unix
   terminals that send one. Text still wins over an image on the `Ctrl+V` path, and the real
   note-only gating is unchanged (#122).
+- **Git SSH authentication** now passes key files and honors `ssh -G` config (#127).
+- **Desktop interaction bugs:** opening the Metadata panel no longer hangs the window, Escape
+  closes the text prompts, the keypress that opens a panel isn't handled twice by it, global
+  shortcuts no longer act behind Settings, and fast note/notebook switching can't show a stale
+  note. The editor also opens with the cursor on the first body line instead of before the
+  frontmatter (typing used to corrupt it).
+
+### Security
+
+- Updated `age` and `self_update` for RUSTSEC-2026-0620, and `cookie`/`url` for
+  RUSTSEC-2026-0594/0592.
+- The desktop window now ships a strict CSP (no inline scripts) and the asset protocol is limited
+  to shiki's data directory plus registered notebook paths instead of a blanket `**`.
 
 ## [0.11.0] - 2026-11-19
 

@@ -2,6 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "shiki",
   "compatibility_date": "2026-10-19",
+  // Custom domain for the docs site. Declared here (instead of only in the
+  // dashboard) so a deploy recreates the DNS record if it ever goes missing.
+  "routes": [
+    { "pattern": "shiki.sazardev.stream", "custom_domain": true }
+  ],
+  // Keep the workers.dev URL as a fallback access path (it existed before
+  // the custom domain was declared; declaring routes alone disables it).
+  "workers_dev": true,
   "observability": {
     "enabled": true
   },

@@ -185,6 +185,13 @@ const mockConfig = {
   } as Record<string, { label?: string; body: string }>,
 };
 
+// Fixture state for the encrypted-notebook / app-lock flow: "work" is the
+// encrypted notebook, its passphrase is MOCK_PASSPHRASE, and the keyring set
+// stands in for libsecret across a lock/unlock cycle in the same tab.
+const MOCK_PASSPHRASE = "shiki";
+const mockUnlocked = new Set<string>();
+const mockKeyring = new Set<string>();
+
 const notebooks: Record<string, MockNote[]> = {
   personal: [
     {
@@ -299,13 +306,47 @@ export function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Pro
     }
     case "get_theme_css":
       return Promise.resolve(themeCss(args.name as string | undefined));
+    case "effective_theme_name":
+      return Promise.resolve(mockConfig.theme.name === "auto" ? "auto" : mockConfig.theme.name);
     case "get_app_version":
       return Promise.resolve("0.9.4-mock");
     case "list_themes":
-      return Promise.resolve(THEMES.map((t) => ({ name: t.name, family: t.family })));
+      return Promise.resolve([
+        ...THEMES.map((t) => ({ name: t.name, family: t.family })),
+        { name: "auto", family: "System" },
+      ]);
     case "set_theme":
       mockConfig.theme.name = String(args.name);
       return Promise.resolve();
+    case "unlock_notebook": {
+      const name = String(args.notebook);
+      if (String(args.passphrase) !== MOCK_PASSPHRASE) return Promise.reject("wrong passphrase");
+      mockUnlocked.add(name);
+      if (args.remember) mockKeyring.add(name);
+      return Promise.resolve();
+    }
+    case "unlock_notebook_from_keyring": {
+      const name = String(args.notebook);
+      if (!mockKeyring.has(name))
+        return Promise.reject("no passphrase for this notebook in the system keyring");
+      mockUnlocked.add(name);
+      return Promise.resolve();
+    }
+    case "lock_notebook":
+      return Promise.resolve(mockUnlocked.delete(String(args.notebook)));
+    case "lock_all_notebooks": {
+      const count = mockUnlocked.size;
+      mockUnlocked.clear();
+      return Promise.resolve(count);
+    }
+    case "unlocked_notebooks":
+      return Promise.resolve([...mockUnlocked]);
+    case "keyring_available":
+      return Promise.resolve(true);
+    case "keyring_has":
+      return Promise.resolve(mockKeyring.has(String(args.notebook)));
+    case "keyring_forget":
+      return Promise.resolve(mockKeyring.delete(String(args.notebook)));
     case "open_external_editor":
     case "open_favorite_editor":
       // Nothing to actually spawn in a browser tab — the mock just
@@ -334,7 +375,13 @@ export function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Pro
         if (args.notebook && args.notebook !== nb) continue;
         for (const n of list) {
           if (!q || n.title.toLowerCase().includes(q) || n.tags.some((t) => t.includes(q))) {
-            out.push({ location: `${nb}/${n.title}`, notebook: nb, note_title: n.title, path: n.path, fields: {} });
+            out.push({
+              location: `${nb}/${n.title}`,
+              notebook: nb,
+              note_title: n.title,
+              path: n.path,
+              fields: { status: n.tags[0] ?? "open", due: n.date },
+            });
           }
         }
       }
@@ -441,7 +488,9 @@ export function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Pro
     }
     case "list_notebooks":
       return Promise.resolve(
-        Object.keys(notebooks).map((name): NotebookInfo => ({ name, path: `/mock/${name}`, encrypted: false })),
+        Object.keys(notebooks).map(
+          (name): NotebookInfo => ({ name, path: `/mock/${name}`, encrypted: name === "work" }),
+        ),
       );
     case "create_notebook": {
       const name = String(args.name);
@@ -620,6 +669,8 @@ export function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Pro
     }
     case "git_commit":
       return Promise.resolve("nothing to commit");
+    case "git_push":
+      return Promise.resolve("nothing to commit; no remote configured");
     default:
       return Promise.reject(`mockBackend: unhandled command "${cmd}"`);
   }

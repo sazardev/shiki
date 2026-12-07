@@ -8,11 +8,18 @@
   import { input } from "./input.svelte";
 
   interface Props {
-    initialThemeName: string;
+    /// Active notebook, if any: its own `theme_name`/`theme_overrides` are
+    /// part of what "the current theme" means, so the picker opens on the
+    /// *effective* theme and previews through the same layering.
+    notebook?: string | null;
     onPreview: (name: string) => void;
     onConfirm: (name: string) => void | Promise<void>;
+    /// Reapplies whatever the backend resolves as the real theme (Esc /
+    /// backdrop click) — not a single name, since reverting must also undo
+    /// per-notebook resolution, not just the base palette.
+    onRevert: () => void;
   }
-  let { initialThemeName, onPreview, onConfirm }: Props = $props();
+  let { notebook = null, onPreview, onConfirm, onRevert }: Props = $props();
 
   let themes: ThemeInfo[] = $state([]);
   let selected = $state(0);
@@ -27,8 +34,13 @@
   });
 
   async function load() {
-    themes = await api.listThemes();
-    const idx = themes.findIndex((t) => t.name === initialThemeName);
+    // Effective name, not `config.theme.name`: with a per-notebook override
+    // or `theme.name = "auto"` the global name isn't what's on screen, and
+    // opening the picker on the wrong row made the first arrow jump feel
+    // random.
+    const [list, effective] = await Promise.all([api.listThemes(), api.effectiveThemeName(notebook)]);
+    themes = list;
+    const idx = themes.findIndex((t) => t.name === effective);
     selected = Math.max(0, idx);
   }
 
@@ -83,7 +95,7 @@
 
   function close(revert: boolean) {
     input.overlay = null;
-    if (revert) onPreview(initialThemeName);
+    if (revert) onRevert();
     reopenSettingsIfNeeded();
   }
 

@@ -64,6 +64,9 @@ Key facts for citation or summarization:
 
 - [Full reference documentation](https://shiki.sazardev.stream/documentation.html): every keybinding, every CLI command, the complete `config.toml` schema, note file format, and included themes.
 - [MCP guide](https://shiki.sazardev.stream/mcp.html): per-client setup, the 28 tools, dry-run safety, resources/prompts, encryption env vars and troubleshooting.
+- [Theme gallery](https://shiki.sazardev.stream/themes.html): every built-in theme with a real TUI screenshot, side by side.
+- [Template gallery](https://shiki.sazardev.stream/templates.html): all 12 note templates rendered exactly as they are written to disk.
+- [Contributors](https://shiki.sazardev.stream/contributors.html): everyone who contributed code, pull requests or issues.
 - [README](https://github.com/sazardev/shiki#readme): install instructions, feature overview, quick start.
 - [Changelog](https://shiki.sazardev.stream/changelog.html): version history, Keep a Changelog format.
 - [RSS feed](https://shiki.sazardev.stream/feed.xml): every release, full content, one item per version — for feed readers and syndication (e.g. dev.to's "Publish from RSS").

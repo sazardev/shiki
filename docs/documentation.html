@@ -39,7 +39,9 @@
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/documentation.css" />
 </head>
-<body class="doc-page">
+<body class="doc-page doc-reference">
+
+  <div class="reading-progress" id="reading-progress" aria-hidden="true"></div>
 
   <header class="topbar">
     <div class="brand"><a href="index.html" style="color:inherit;text-decoration:none;">shiki (私記)</a><span class="cursor"></span></div>
@@ -88,23 +90,37 @@
     </div>
   </section>
 
-  <nav class="doc-toc">
-    <div class="container">
-      <a href="#start">Start here</a>
-      <a href="#layout">Layout</a>
-      <a href="#modes">Modes</a>
-      <a href="#keybindings">Keybindings</a>
-      <a href="#cli">CLI</a>
-      <a href="#mcp">AI Agents (MCP)</a>
-      <a href="#capture">Quick capture</a>
-      <a href="#encryption">Encryption</a>
-      <a href="#filesystem">Filesystem</a>
-      <a href="#note-format">Note format</a>
-      <a href="#themes-ref">Themes</a>
-      <a href="#config">config.toml</a>
-      <a href="#best-practices">Best practices</a>
-    </div>
-  </nav>
+  <div class="doc-layout">
+    <nav class="doc-toc" aria-label="On this page">
+      <div class="doc-toc-group">
+        <span class="doc-toc-label">Getting started</span>
+        <a href="#start">Start here</a>
+        <a href="#layout">Layout</a>
+        <a href="#modes">Modes</a>
+        <a href="#keybindings">Keybindings</a>
+      </div>
+      <div class="doc-toc-group">
+        <span class="doc-toc-label">Working with notes</span>
+        <a href="#capture">Quick capture</a>
+        <a href="#encryption">Encryption</a>
+        <a href="#filesystem">Filesystem</a>
+        <a href="#note-format">Note format</a>
+        <a href="#themes-ref">Themes</a>
+      </div>
+      <div class="doc-toc-group">
+        <span class="doc-toc-label">Agents &amp; automation</span>
+        <a href="#cli">CLI commands</a>
+        <a href="#mcp" class="doc-toc-sub">AI agents (MCP)</a>
+        <a href="#agent-connect" class="doc-toc-sub">Agent auto-connect</a>
+      </div>
+      <div class="doc-toc-group">
+        <span class="doc-toc-label">Reference</span>
+        <a href="#config">config.toml</a>
+        <a href="#best-practices">Best practices</a>
+      </div>
+    </nav>
+
+    <main class="doc-content" id="doc-content">
 
   <section id="start">
     <div class="container">
@@ -529,6 +545,7 @@ shiki tag &lt;note&gt; --add work,idea --remove idea   # adds/removes tags (dedu
 shiki field &lt;note&gt; --set priority=3 --set status=pending  # custom frontmatter, same map `shiki query` reads
 shiki folder create work/meetings/2026    # empty folder, any depth
 shiki folder delete work/meetings/2026 --yes
+shiki folder move work/meetings personal --copy  # move (or --copy) a whole folder, same address format as `shiki move`
 shiki search &lt;query&gt;      # search and show results
 shiki capture "quick idea"       # near-instant note capture, no $EDITOR, no TUI drawn
 shiki capture "text" -n work     # capture into a specific notebook instead of default_notebook
@@ -537,6 +554,9 @@ shiki capture "call Ana" --tags work,idea   # comma-separated tags, same flag as
 shiki capture "call Ana" --daily      # appends as a bullet to today's daily note instead of a new note
 shiki capture "call Ana" --json       # emits {"path":..,"daemon":..,"daily":..} for scripts
 shiki capture --check                 # is a capture daemon reachable right now? exits non-zero if not
+shiki capture --clip                  # read the capture text from the OS clipboard instead
+shiki capture --voice                 # record the mic + transcribe locally (whisper.cpp), then capture
+shiki capture --voice --seconds 10     # longer recording (default 5s)
 shiki capture "meeting notes" --folder work/meetings -n work   # into a subfolder, not the notebook root
 shiki capture "work: call Ana"        # no -n given -> routed into the "work" notebook automatically
 shiki capture --undo                  # reverses the single most recent capture (any kind)
@@ -564,6 +584,10 @@ shiki notebook delete &lt;name&gt; --yes  # permanently deletes the notebook and
 shiki notebook encrypt &lt;name&gt;       # enable encryption at rest (prompts for a passphrase, twice)
 shiki notebook decrypt &lt;name&gt;       # reverse it — decrypts every note back to plain text
 shiki notebook rekey &lt;name&gt;         # change the passphrase (verifies the old one, re-encrypts in place)
+shiki import obsidian ~/vaults/personal          # adopt a vault in-place as notebook "personal"
+shiki import obsidian ~/vaults/work --copy --tags --git-init  # copy in, merge inline #tags, git init
+shiki import notion ~/Downloads/Export-....zip   # UUID-stripped, links -> wikilinks
+shiki import notion ~/Downloads/export --name work
 shiki extension install             # install the browser-extension native host (also status/uninstall/pack)
 shiki query 'where status = pending sort due asc'   # Dataview-style filter/sort over frontmatter
 shiki query 'where due &lt; today' --count             # for status bars, like `shiki tasks --count`
@@ -1835,6 +1859,9 @@ body = "# [{{title}}] {{cursor}}"
       </ul>
     </div>
   </section>
+
+    </main>
+  </div>
 
   <footer class="site-footer">
     <div class="container">

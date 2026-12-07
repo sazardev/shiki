@@ -22,7 +22,7 @@
   import { wikilinkCompletionSource } from "./wikilinkCompletion";
   import { mergedCommands, slashCompletionSource } from "./slashMenu";
   import { setSpellIssues, spellField, type SpellRange } from "./spellDecorations";
-  import { frontmatterField } from "./frontmatterDecoration";
+  import { frontmatterField, bodyStart } from "./frontmatterDecoration";
   import { api, type MisspellInfo } from "./api";
 
   interface Props {
@@ -265,6 +265,10 @@
     view = new EditorView({
       parent: container,
       doc: value,
+      // Open at the first line of the body, not position 0 (which sits
+      // before the frontmatter and turns the first keystroke into
+      // metadata corruption).
+      selection: { anchor: bodyStart(value) },
       extensions: [
         basicSetup,
         markdown({ codeLanguages: languages }),

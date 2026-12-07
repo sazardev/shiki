@@ -166,10 +166,26 @@ export const api = {
   getConfig: () => invoke<Record<string, unknown>>("get_config"),
   saveFullConfig: (config: unknown) => invoke<void>("save_full_config", { config }),
   listNotebooks: () => invoke<NotebookInfo[]>("list_notebooks"),
-  getThemeCss: (name?: string) => invoke<string>("get_theme_css", { name: name ?? null }),
+  getThemeCss: (name?: string, notebook?: string | null) =>
+    invoke<string>("get_theme_css", { name: name ?? null, notebook: notebook ?? null }),
+  effectiveThemeName: (notebook?: string | null) =>
+    invoke<string>("effective_theme_name", { notebook: notebook ?? null }),
   getAppVersion: () => invoke<string>("get_app_version"),
   listThemes: () => invoke<ThemeInfo[]>("list_themes"),
   setTheme: (name: string) => invoke<void>("set_theme", { name }),
+  // ---- encrypted notebooks / app lock ----
+  // Passphrases live in the Rust process's memory; these calls only carry
+  // them across once (typed) or ask Rust to use its own cached/keyring copy.
+  unlockNotebook: (notebook: string, passphrase: string, remember: boolean) =>
+    invoke<void>("unlock_notebook", { notebook, passphrase, remember }),
+  unlockNotebookFromKeyring: (notebook: string) =>
+    invoke<void>("unlock_notebook_from_keyring", { notebook }),
+  lockNotebook: (notebook: string) => invoke<boolean>("lock_notebook", { notebook }),
+  lockAllNotebooks: () => invoke<number>("lock_all_notebooks"),
+  unlockedNotebooks: () => invoke<string[]>("unlocked_notebooks"),
+  keyringAvailable: () => invoke<boolean>("keyring_available"),
+  keyringHas: (notebook: string) => invoke<boolean>("keyring_has", { notebook }),
+  keyringForget: (notebook: string) => invoke<boolean>("keyring_forget", { notebook }),
   createNotebook: (name: string) => invoke<void>("create_notebook", { name }),
   createNotebookFromUrl: (url: string) =>
     invoke<CloneResult>("create_notebook_from_url", { url }),
@@ -220,6 +236,8 @@ export const api = {
   gitStatus: (notebook: string) => invoke<GitStatus>("git_status", { notebook }),
   gitCommit: (notebook: string, message: string) =>
     invoke<string>("git_commit", { notebook, message }),
+  gitPush: (notebook: string, message: string) =>
+    invoke<string>("git_push", { notebook, message }),
   pullNotebook: (notebook: string) => invoke<string>("pull_notebook", { notebook }),
   pullAllNotebooks: () => invoke<PullAllResult[]>("pull_all_notebooks"),
   setNotebookRemote: (notebook: string, url: string) =>

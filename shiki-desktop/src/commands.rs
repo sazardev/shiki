@@ -10,6 +10,7 @@
 //! the desktop app must agree with it or notes would land in different
 //! places depending on which frontend you opened.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -41,6 +42,10 @@ pub struct AppState {
     /// opens (same spirit as `shiki doctor`: a broken config diagnoses, not
     /// crashes) — F0 surfaces this as a banner in the UI.
     pub load_error: Option<String>,
+    /// In-memory only: notebook name → passphrase for this session. Never
+    /// serialized, never logged, dropped on exit or when the app locks.
+    /// `security.rs` owns the accessors.
+    pub(crate) passphrases: Mutex<HashMap<String, String>>,
 }
 
 impl AppState {
@@ -50,6 +55,7 @@ impl AppState {
                 config: Mutex::new(config),
                 store: Mutex::new(store),
                 load_error: None,
+                passphrases: Mutex::new(HashMap::new()),
             },
             Err(e) => Self {
                 config: Mutex::new(Config::default()),
@@ -57,6 +63,7 @@ impl AppState {
                     std::env::temp_dir().join("shiki-unavailable"),
                 )),
                 load_error: Some(e),
+                passphrases: Mutex::new(HashMap::new()),
             },
         }
     }
@@ -178,7 +185,7 @@ pub fn delete_notebook(state: tauri::State<'_, AppState>, name: String) -> Resul
     state.store().delete(&name).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_notebooks(state: tauri::State<'_, AppState>) -> Result<Vec<NotebookInfo>, String> {
     let mut out = Vec::new();
     let cfg = state.config();
@@ -196,11 +203,42 @@ pub fn list_notebooks(state: tauri::State<'_, AppState>) -> Result<Vec<NotebookI
 pub fn get_theme_css(
     state: tauri::State<'_, AppState>,
     name: Option<String>,
+    notebook: Option<String>,
 ) -> Result<String, String> {
+    let cfg = state.config();
     Ok(theme_to_css(&resolve_theme(
-        &state.config().theme.name,
+        &cfg,
         name.as_deref(),
+        notebook.as_deref(),
     )))
+}
+
+/// Base theme name actually in effect for `notebook` (after `"auto"` and any
+/// per-notebook `theme_name` override) — the theme picker opens on this
+/// instead of the global config name.
+#[tauri::command]
+pub fn effective_theme_name(state: tauri::State<'_, AppState>, notebook: Option<String>) -> String {
+    effective_theme_name_of(&state.config(), notebook.as_deref())
+}
+
+fn effective_theme_name_of(cfg: &Config, notebook: Option<&str>) -> String {
+    // Land the picker on the auto row when the effective configured name is
+    // "auto" — the resolved palette would otherwise select one of its two
+    // halves. Mirrors `Config::theme_name_for`'s precedence (notebook
+    // `theme_name` → legacy `theme.notebooks` map → global name), which isn't
+    // public.
+    let over = notebook
+        .and_then(|n| cfg.notebooks.get(n))
+        .and_then(|o| o.theme_name.as_deref())
+        .or_else(|| {
+            notebook
+                .and_then(|n| cfg.theme.notebooks.get(n))
+                .map(String::as_str)
+        });
+    if over.unwrap_or(cfg.theme.name.as_str()) == "auto" {
+        return "auto".to_string();
+    }
+    cfg.theme_for(notebook).name
 }
 
 #[derive(Debug, Serialize)]
@@ -214,13 +252,21 @@ pub struct ThemeInfo {
 /// needs the list of names/families to render and filter.
 #[tauri::command]
 pub fn list_themes() -> Vec<ThemeInfo> {
-    themes::all()
+    let mut out: Vec<ThemeInfo> = themes::all()
         .into_iter()
         .map(|t| ThemeInfo {
             name: t.name,
             family: t.family.to_string(),
         })
-        .collect()
+        .collect();
+    // The TUI picker's System → auto row: `theme.name = "auto"` follows the
+    // light/dark scheme via `auto_dark`/`auto_light`. Without it there was no
+    // way back to auto from the desktop after picking a concrete theme.
+    out.push(ThemeInfo {
+        name: "auto".into(),
+        family: "System".into(),
+    });
+    out
 }
 
 /// Persists the picked theme to both `config.toml` and `state.config`
@@ -270,7 +316,7 @@ pub fn append_log(message: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_logs() -> Result<Vec<LogEntryInfo>, String> {
     let path = Config::default_log_path().map_err(|e| e.to_string())?;
     let content = match std::fs::read_to_string(&path) {
@@ -296,16 +342,27 @@ pub fn toggle_favorite_editor(state: tauri::State<'_, AppState>) -> Result<bool,
     Ok(state.config().general.use_favorite_editor)
 }
 
-/// Resolves the theme the UI should paint with: an explicit request wins,
-/// else the config's active theme; unknown names fall back to the built-in
-/// default so a typo'd `theme.name` in config.toml degrades to a working
-/// palette instead of an error page.
-fn resolve_theme(config_name: &str, requested: Option<&str>) -> Theme {
-    let wanted = requested.unwrap_or(config_name);
-    themes::by_name(wanted)
-        .or_else(|| themes::by_name(config_name))
-        .or_else(|| themes::by_name("gruvbox-dark"))
-        .expect("built-in fallback themes always exist")
+/// Resolves the palette the UI should paint with, through the same layering
+/// every other shiki surface uses (`Config::theme_for`): base theme (honoring
+/// `"auto"` and per-notebook `theme_name`), then global `[theme.overrides]`,
+/// then this notebook's own overrides. An explicit `requested` name is a
+/// live preview from the theme picker: it swaps in that base palette but
+/// keeps the override layers, so what you see while browsing is exactly
+/// what you'd get after confirming.
+fn resolve_theme(cfg: &Config, requested: Option<&str>, notebook: Option<&str>) -> Theme {
+    let Some(name) = requested else {
+        return cfg.theme_for(notebook);
+    };
+    let Some(mut theme) = themes::by_name(name) else {
+        // Unknown preview name → whatever is actually in effect, same
+        // graceful fallback a typo'd `theme.name` gets.
+        return cfg.theme_for(notebook);
+    };
+    cfg.theme.overrides.apply_to(&mut theme);
+    if let Some(o) = notebook.and_then(|nb| cfg.notebooks.get(nb)) {
+        o.theme_overrides.apply_to(&mut theme);
+    }
+    theme
 }
 
 /// Renders a theme as a `:root { --var: #hex; ... }` block. shiki-config's
@@ -344,7 +401,7 @@ mod tests {
 
     #[test]
     fn theme_to_css_exposes_every_palette_slot_as_a_var() {
-        let theme = resolve_theme("catppuccin-mocha", None);
+        let theme = resolve_theme(&Config::default(), Some("catppuccin-mocha"), None);
         let css = theme_to_css(&theme);
         assert!(css.starts_with(":root{"));
         assert!(css.ends_with('}'));
@@ -377,7 +434,9 @@ mod tests {
 
     #[test]
     fn theme_to_css_carries_real_hex_values_through_unchanged() {
-        let css = theme_to_css(&resolve_theme("catppuccin-mocha", None));
+        let mut cfg = Config::default();
+        cfg.theme.name = "catppuccin-mocha".into();
+        let css = theme_to_css(&resolve_theme(&cfg, None, None));
         assert!(
             css.contains("--bg:#1e1e2e;"),
             "catppuccin-mocha bg should pass through verbatim: {css}"
@@ -386,11 +445,71 @@ mod tests {
 
     #[test]
     fn unknown_requested_theme_falls_back_to_config_then_builtin() {
-        // Typo'd request → config's own name → gruvbox-dark builtin.
-        let t = resolve_theme("nord", Some("no-such-theme"));
+        let mut cfg = Config::default();
+        cfg.theme.name = "nord".into();
+        // Typo'd preview name → the theme actually in effect.
+        assert_eq!(
+            resolve_theme(&cfg, Some("no-such-theme"), None).name,
+            "nord"
+        );
+
+        cfg.theme.name = "also-nope".into();
+        // Broken config name → terminal/inherit default keeps the window usable.
+        assert_eq!(
+            resolve_theme(&cfg, Some("still-nope"), None).name,
+            Theme::terminal_default().name
+        );
+    }
+
+    #[test]
+    fn global_overrides_apply_to_the_previewed_theme() {
+        let mut cfg = Config::default();
+        cfg.theme.overrides.accent = Some("#123456".into());
+        let t = resolve_theme(&cfg, Some("nord"), None);
         assert_eq!(t.name, "nord");
-        // Both broken → last-resort builtin keeps the window usable.
-        let t = resolve_theme("also-nope", Some("still-nope"));
-        assert_eq!(t.name, "gruvbox-dark");
+        assert_eq!(t.accent, "#123456");
+    }
+
+    #[test]
+    fn per_notebook_theme_and_overrides_win() {
+        use shiki_config::config::{NotebookGitOverride, ThemeOverrides};
+        let mut cfg = Config::default();
+        let nb = NotebookGitOverride {
+            theme_name: Some("dracula".into()),
+            theme_overrides: ThemeOverrides {
+                bg: Some("#010203".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.notebooks.insert("work".into(), nb);
+
+        let t = resolve_theme(&cfg, None, Some("work"));
+        assert_eq!(t.name, "dracula");
+        assert_eq!(t.bg, "#010203");
+
+        // Previewing another base keeps the notebook's own color layer.
+        let preview = resolve_theme(&cfg, Some("nord"), Some("work"));
+        assert_eq!(preview.name, "nord");
+        assert_eq!(preview.bg, "#010203");
+    }
+
+    #[test]
+    fn effective_name_prefers_auto_row_then_notebook_theme() {
+        let mut cfg = Config::default();
+        cfg.theme.name = "auto".into();
+        // The picker lands on the auto row, not on whichever half auto
+        // currently resolves to.
+        assert_eq!(effective_theme_name_of(&cfg, None), "auto");
+
+        let nb = shiki_config::config::NotebookGitOverride {
+            theme_name: Some("dracula".into()),
+            ..Default::default()
+        };
+        cfg.notebooks.insert("work".into(), nb);
+        assert_eq!(effective_theme_name_of(&cfg, Some("work")), "dracula");
+
+        cfg.theme.name = "nord".into();
+        assert_eq!(effective_theme_name_of(&cfg, None), "nord");
     }
 }
