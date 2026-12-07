@@ -1,13 +1,13 @@
 {
-    "version": "0.11.0",
+    "version": "0.11.1",
     "description": "TUI note-taking app with a Yazi-inspired three-pane layout and git-backed notebooks",
     "homepage": "https://github.com/sazardev/shiki",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/sazardev/shiki/releases/download/v0.11.0/shiki-v0.11.0-x86_64-pc-windows-msvc.zip",
-            "hash": "sha256:c683210f6189178385994e500dbe4b765d0173df632806eae428154b1fd991c5",
-            "extract_dir": "shiki-v0.11.0-x86_64-pc-windows-msvc"
+            "url": "https://github.com/sazardev/shiki/releases/download/v0.11.1/shiki-v0.11.1-x86_64-pc-windows-msvc.zip",
+            "hash": "sha256:7cc5e2645142811b8eff69ac9668bfee73aabfcdff0e7566ebf56c88d1913371",
+            "extract_dir": "shiki-v0.11.1-x86_64-pc-windows-msvc"
         }
     },
     "bin": [

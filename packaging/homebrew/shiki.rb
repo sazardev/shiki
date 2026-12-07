@@ -1,17 +1,17 @@
 class Shiki < Formula
   desc "TUI note-taking app with a Yazi-inspired three-pane layout and git-backed notebooks"
   homepage "https://github.com/sazardev/shiki"
-  version "0.11.0"
+  version "0.11.1"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/sazardev/shiki/releases/download/v0.11.0/shiki-v0.11.0-aarch64-apple-darwin.tar.gz"
-      sha256 "8a1a8bc9b1a93c062640fec384d0e1f9247f75d56f39c3ee15f812d4909ba445"
+      url "https://github.com/sazardev/shiki/releases/download/v0.11.1/shiki-v0.11.1-aarch64-apple-darwin.tar.gz"
+      sha256 "eb581c37d9ca6f4151b5c174957906fba6848f4f0c75d962c8b419f371557b90"
     end
     on_intel do
-      url "https://github.com/sazardev/shiki/releases/download/v0.11.0/shiki-v0.11.0-x86_64-apple-darwin.tar.gz"
-      sha256 "17308ced8cdbdc648a3e12a7499b4191c78973a83dcba31bc69154c528b3e3ff"
+      url "https://github.com/sazardev/shiki/releases/download/v0.11.1/shiki-v0.11.1-x86_64-apple-darwin.tar.gz"
+      sha256 "9fac01011f9b036544e28a8415a51d5a550ebda16482734cd6aa565b45946293"
     end
   end
 
