@@ -78,7 +78,7 @@ pub fn open_in_editor(editor: &str, path: &std::path::Path) -> Result<()> {
         .status()
         .with_context(|| format!("could not run editor '{editor}'"))?;
     if !status.success() {
-        anyhow::bail!("'{editor}' exited with an error");
+        anyhow::bail!("'{editor}' exited with an error ({status})");
     }
     Ok(())
 }

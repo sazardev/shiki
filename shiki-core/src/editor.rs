@@ -129,10 +129,40 @@ pub fn command_for(editor: &str, path: &std::path::Path) -> std::process::Comman
         parts.push(editor.to_string());
     }
     let program = parts.remove(0);
+    // Windows: resolve a bare name through `$PATH`/`$PATHEXT` first. `std`
+    // only omits the `.exe` extension when spawning, so `Command::new("code")`
+    // looks for `code.exe` and never finds VS Code's `code.cmd` shim — while
+    // `notepad` works purely because `notepad.exe` really exists. Handing
+    // `std` the resolved `.cmd` path is enough: it spawns batch files itself
+    // (via `cmd.exe`, with the argument validation the BatBadBut fix added),
+    // so no manual `cmd /C` wrapping — and none of its quoting hazards — here.
+    #[cfg(windows)]
+    let program = {
+        let path_env = std::env::var_os("PATH").unwrap_or_default();
+        let pathext = std::env::var("PATHEXT").ok();
+        resolved_program(&program, &path_env, pathext.as_deref())
+    };
     let mut command = std::process::Command::new(program);
     command.args(parts);
     command.arg(path);
     command
+}
+
+/// The Windows resolution step of `command_for`, factored over explicit env
+/// values so it is unit-testable on any OS (only the env-reading call site
+/// above is `#[cfg(windows)]`): the `PATHEXT` match for a bare program
+/// name, or the name unchanged when nothing on `$PATH` claims it — an
+/// explicit path, a name that is genuinely absent, or no `PATH` at all.
+/// Keeping the original name in the miss case preserves the eventual spawn
+/// error (`could not run editor '…': …`) instead of masking it.
+#[cfg(any(windows, test))]
+fn resolved_program(
+    program: &str,
+    path_env: &std::ffi::OsStr,
+    pathext: Option<&str>,
+) -> std::path::PathBuf {
+    crate::process::resolve_on_path(program, path_env, pathext)
+        .unwrap_or_else(|| std::path::PathBuf::from(program))
 }
 
 /// A pluggable source of "how do I launch an editor" — the OS-spawning
@@ -192,6 +222,69 @@ mod tests {
         assert_eq!(
             command.get_program().to_string_lossy(),
             r"C:\Program Files\Editor\editor.exe"
+        );
+    }
+
+    /// End-to-end on a real Windows runner: a `.cmd` editor spawned through
+    /// `command_for` actually runs (std wraps batch files in `cmd.exe`
+    /// itself). The shim ignores its arguments and just drops a marker next
+    /// to itself, so the assertion is about the spawn, not argument
+    /// quoting — the bare-name resolution above covers the `code` shape,
+    /// and full-path invocation avoids the process-global `PATH` races an
+    /// env-mutating test would invite under parallel test execution.
+    #[cfg(windows)]
+    #[test]
+    fn command_for_spawns_a_cmd_shim_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("fake-editor.cmd");
+        std::fs::write(&shim, "@echo off\r\ntype NUL > \"%~dp0marker.txt\"\r\n").unwrap();
+        let note = dir.path().join("note.md");
+        let editor = shim.to_string_lossy().into_owned();
+        let status = command_for(&editor, &note)
+            .status()
+            .expect("spawn .cmd shim");
+        assert!(status.success());
+        assert!(dir.path().join("marker.txt").is_file());
+    }
+
+    #[test]
+    fn resolved_program_maps_a_bare_name_to_its_cmd_shim() {
+        // The #132 shape: editor configured as plain `code`, but only a
+        // `code.cmd` shim is on `PATH`.
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("code.cmd");
+        std::fs::write(&shim, "").unwrap();
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        // Lowercase `PATHEXT` for the case-sensitive test filesystem.
+        assert_eq!(resolved_program("code", &path_env, Some(".exe;.cmd")), shim);
+    }
+
+    #[test]
+    fn resolved_program_leaves_unclaimed_programs_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        // Absent bare name: passed through so the spawn error names it.
+        assert_eq!(
+            resolved_program("code", &path_env, Some(".EXE;.CMD")),
+            std::path::PathBuf::from("code")
+        );
+        // An explicit path (with a space in it) is never rewritten.
+        assert_eq!(
+            resolved_program(
+                r"C:\Program Files\Editor\editor.exe",
+                &path_env,
+                Some(".EXE;.CMD")
+            ),
+            std::path::PathBuf::from(r"C:\Program Files\Editor\editor.exe")
+        );
+        // A `PATH` naming no real directory: same pass-through. (An empty
+        // `PATH` entry is *not* used here — it means the current directory
+        // on Windows, so it would legitimately resolve.)
+        let missing = std::env::temp_dir().join("shiki-no-such-dir-for-editor-test");
+        let missing_env = std::env::join_paths([missing]).unwrap();
+        assert_eq!(
+            resolved_program("code", &missing_env, None),
+            std::path::PathBuf::from("code")
         );
     }
 }

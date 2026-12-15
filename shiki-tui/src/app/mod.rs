@@ -2757,26 +2757,52 @@ pub fn run<B: Backend<Error = io::Error>>(
         if let Some((path, editor)) = app.want_external_edit.take() {
             if app.want_external_edit_config {
                 app.want_external_edit_config = false;
-                suspend_and_edit(terminal, &editor, &path)?;
-                app.reload_config_from_disk(&path);
-            } else {
-                let notebook_name = app.selected_notebook().map(|nb| nb.name.clone());
-                suspend_and_edit(terminal, &editor, &path)?;
-                // Same relative-`@due` pinning the inline editor's save
-                // does — an external edit lands on disk directly, so the
-                // file is re-read and rewritten only if something actually
-                // normalized.
-                if let Ok(contents) = std::fs::read_to_string(&path) {
-                    let today = chrono::Local::now().date_naive();
-                    if let Some(normalized) =
-                        shiki_core::tasks::normalize_due_tags(&contents, today)
-                    {
-                        let _ = std::fs::write(&path, normalized);
+                match suspend_and_edit(terminal, &editor, &path)? {
+                    // Never spawned, so the file is untouched: nothing to
+                    // reload (which would misleadingly report "config
+                    // reloaded") — surface why instead.
+                    ExternalEditOutcome::FailedToRun(failure) => app.set_status(failure),
+                    // Ran at least far enough to possibly have saved, even
+                    // on a non-zero exit: reload as usual, then let the
+                    // failure message overwrite the "config reloaded" one.
+                    outcome => {
+                        app.reload_config_from_disk(&path);
+                        if let ExternalEditOutcome::ExitedWithError(failure) = outcome {
+                            app.set_status(failure);
+                        }
                     }
                 }
-                app.refresh_notes_preserve_selection();
-                if let Some(notebook_name) = notebook_name {
-                    app.note_changed(&notebook_name);
+            } else {
+                let notebook_name = app.selected_notebook().map(|nb| nb.name.clone());
+                // Same split as the config branch above. Swallowing the
+                // spawn error entirely (the old `let _ = …status()`) left
+                // `E` looking like it silently did nothing at all (#132);
+                // skipping the re-read on a non-zero exit would be just as
+                // wrong the other way — the editor may well have saved
+                // before failing (crash on exit, `:cq`, a lint hook).
+                match suspend_and_edit(terminal, &editor, &path)? {
+                    ExternalEditOutcome::FailedToRun(failure) => app.set_status(failure),
+                    outcome => {
+                        // Same relative-`@due` pinning the inline editor's save
+                        // does — an external edit lands on disk directly, so the
+                        // file is re-read and rewritten only if something actually
+                        // normalized.
+                        if let Ok(contents) = std::fs::read_to_string(&path) {
+                            let today = chrono::Local::now().date_naive();
+                            if let Some(normalized) =
+                                shiki_core::tasks::normalize_due_tags(&contents, today)
+                            {
+                                let _ = std::fs::write(&path, normalized);
+                            }
+                        }
+                        app.refresh_notes_preserve_selection();
+                        if let Some(notebook_name) = notebook_name {
+                            app.note_changed(&notebook_name);
+                        }
+                        if let ExternalEditOutcome::ExitedWithError(failure) = outcome {
+                            app.set_status(failure);
+                        }
+                    }
                 }
             }
         }
@@ -2852,13 +2878,46 @@ fn relaunch_into_updated_binary(exe_path: &std::path::Path) -> io::Result<()> {
     Ok(())
 }
 
+/// How one external-editor invocation ended, as far as the caller can act
+/// on it. The two failure shapes differ in what may have happened to the
+/// file: an editor that never spawned cannot have touched it, while one
+/// that exited non-zero may well have saved first (crash on exit, `:cq`
+/// after `:wq`, a post-save lint hook) — the caller reloads/refreshes for
+/// the latter and only skips that work for the former.
+#[derive(Debug, PartialEq, Eq)]
+enum ExternalEditOutcome {
+    Success,
+    FailedToRun(String),
+    ExitedWithError(String),
+}
+
+/// Classifies an editor run's result, formatting the status-line message
+/// for the failure shapes. Factored out of `suspend_and_edit` so the
+/// mapping is unit-testable without a terminal.
+fn classify_editor_result(
+    editor: &str,
+    result: &io::Result<std::process::ExitStatus>,
+) -> ExternalEditOutcome {
+    match result {
+        Ok(status) if status.success() => ExternalEditOutcome::Success,
+        Ok(status) => ExternalEditOutcome::ExitedWithError(format!(
+            "editor '{editor}' exited with an error ({status})"
+        )),
+        Err(e) => ExternalEditOutcome::FailedToRun(format!("could not run editor '{editor}': {e}")),
+    }
+}
+
 /// Leaves the alternate screen and disables raw mode so `$EDITOR` gets a
-/// normal terminal, then restores everything and forces a full redraw.
+/// normal terminal, runs it, then restores everything and forces a full
+/// redraw. The editor's own failure comes back as an `ExternalEditOutcome`
+/// for the caller to surface as the status line instead of pretending the
+/// edit happened; an `Err` is reserved for the terminal teardown/restore
+/// itself, which the caller still propagates with `?`.
 fn suspend_and_edit<B: Backend<Error = io::Error>>(
     terminal: &mut Terminal<B>,
     editor: &str,
     path: &std::path::Path,
-) -> io::Result<()> {
+) -> io::Result<ExternalEditOutcome> {
     crossterm::terminal::disable_raw_mode()?;
     crossterm::execute!(
         io::stdout(),
@@ -2866,7 +2925,10 @@ fn suspend_and_edit<B: Backend<Error = io::Error>>(
         crossterm::event::DisableMouseCapture,
         crossterm::terminal::LeaveAlternateScreen
     )?;
-    let _ = shiki_core::editor::command_for(editor, path).status();
+    let outcome = classify_editor_result(
+        editor,
+        &shiki_core::editor::command_for(editor, path).status(),
+    );
     crossterm::execute!(
         io::stdout(),
         crossterm::terminal::EnterAlternateScreen,
@@ -2874,7 +2936,8 @@ fn suspend_and_edit<B: Backend<Error = io::Error>>(
         crossterm::event::EnableBracketedPaste
     )?;
     crossterm::terminal::enable_raw_mode()?;
-    terminal.clear()
+    terminal.clear()?;
+    Ok(outcome)
 }
 
 #[cfg(test)]
@@ -2938,5 +3001,35 @@ mod notebook_source_tests {
             normalize_ssh_remote("deploy@git.example.com:notes/work.git"),
             "deploy@git.example.com:notes/work.git"
         );
+    }
+
+    #[test]
+    fn classify_editor_result_names_a_spawn_failure() {
+        let err = io::Error::new(io::ErrorKind::NotFound, "no such editor");
+        assert_eq!(
+            classify_editor_result("code", &Err(err)),
+            ExternalEditOutcome::FailedToRun(
+                "could not run editor 'code': no such editor".to_string()
+            )
+        );
+    }
+
+    // `true`/`false` exit statuses, same Unix-only seam the
+    // `run_with_timeout` tests in `shiki-core` use.
+    #[cfg(unix)]
+    #[test]
+    fn classify_editor_result_distinguishes_success_from_nonzero_exit() {
+        let ok = std::process::Command::new("true").status();
+        assert_eq!(
+            classify_editor_result("code", &ok),
+            ExternalEditOutcome::Success
+        );
+        let failing = std::process::Command::new("false").status();
+        match classify_editor_result("code", &failing) {
+            ExternalEditOutcome::ExitedWithError(message) => {
+                assert!(message.starts_with("editor 'code' exited with an error"));
+            }
+            other => panic!("expected ExitedWithError, got {other:?}"),
+        }
     }
 }

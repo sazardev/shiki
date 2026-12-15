@@ -16,7 +16,111 @@ pub fn on_path(bin: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
     };
+    // Windows executables almost always carry an extension (`git.exe`, and
+    // shims like VS Code's `code.cmd`), so a bare name has to be resolved
+    // through `PATHEXT` there — checking for a file literally named `git`
+    // missed every one of them. The exact-name scan stays as a fallback for
+    // anything the resolver doesn't claim (an explicit path, a name that
+    // already carries its extension), so no previously-found binary is lost.
+    #[cfg(windows)]
+    {
+        let pathext = std::env::var("PATHEXT").ok();
+        if resolve_on_path(bin, &path_var, pathext.as_deref()).is_some() {
+            return true;
+        }
+    }
     std::env::split_paths(&path_var).any(|dir| dir.join(bin).is_file())
+}
+
+/// Resolves a bare program name against a `$PATH` value the way Windows
+/// does: each directory in order, and within it each `$PATHEXT` extension in
+/// order (`code` → `code.EXE`, `code.CMD`, …). A name that already carries
+/// an extension is looked up verbatim; a name containing a path separator
+/// is never resolved here — it's already a path, and the caller passes it
+/// through unchanged. The extensionless file is deliberately *not* a
+/// candidate: VS Code's `bin` dir also holds an extensionless `code` shell
+/// script (meant for Git Bash), which `CreateProcess` cannot run — the
+/// `code.cmd` beside it is the Windows entry point.
+///
+/// `path_env`/`pathext` are passed in explicitly (not read from the
+/// environment) so this is unit-testable on any OS — the same seam
+/// `agent_connect::find_shiki_mcp_on_path` uses. Only the Windows callers
+/// consume the result for real; everywhere else this exists for its tests.
+pub fn resolve_on_path(
+    program: &str,
+    path_env: &std::ffi::OsStr,
+    pathext: Option<&str>,
+) -> Option<std::path::PathBuf> {
+    if program.is_empty() || program.contains(['/', '\\']) {
+        return None;
+    }
+    let candidates: Vec<String> = if program_extension(program).is_some() {
+        vec![program.to_string()]
+    } else {
+        pathext_extensions(pathext)
+            .into_iter()
+            .map(|ext| format!("{program}{ext}"))
+            .collect()
+    };
+    std::env::split_paths(path_env).find_map(|dir| {
+        candidates
+            .iter()
+            .map(|candidate| dir.join(candidate))
+            .find(|candidate| candidate.is_file())
+    })
+}
+
+/// The extension (including the dot) of a bare file name, or `None` when it
+/// has none — a leading dot (`.bashrc`) doesn't count, and neither does a
+/// trailing one (`code.`).
+fn program_extension(program: &str) -> Option<&str> {
+    let dot = program.rfind('.')?;
+    if dot == 0 || dot == program.len() - 1 {
+        return None;
+    }
+    Some(&program[dot..])
+}
+
+/// `$PATHEXT` parsed into dotted extensions, in order, entries normalized
+/// to carry their leading dot (`EXE` and `.EXE` both become `.EXE`). An
+/// unset or empty `PATHEXT` falls back to Windows' own default
+/// (`.COM;.EXE;.BAT;.CMD`).
+///
+/// Only the extensions `CreateProcess` can actually spawn survive the
+/// filter: a stock Windows `PATHEXT` also lists `.VBS;.JS;.WSF;.PY;…`,
+/// which run through file associations in a shell but not from
+/// `Command::new` — resolving a bare name to `tool.vbs` in an early
+/// directory would shadow a perfectly spawnable `tool.exe` in a later one
+/// (and make `on_path` claim binaries that then fail to launch). A
+/// `PATHEXT` naming only unspawnable extensions therefore resolves to no
+/// candidates at all, leaving the caller to its plain-name fallback.
+fn pathext_extensions(pathext: Option<&str>) -> Vec<String> {
+    /// Extensions `CreateProcess` launches directly (batch files go through
+    /// `cmd.exe` inside `std`, never an association handler).
+    const SPAWNABLE: [&str; 4] = [".COM", ".EXE", ".BAT", ".CMD"];
+    let parsed: Vec<String> = pathext
+        .unwrap_or_default()
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| {
+            if let Some(dotted) = ext.strip_prefix('.') {
+                format!(".{dotted}")
+            } else {
+                format!(".{ext}")
+            }
+        })
+        .filter(|ext| {
+            SPAWNABLE
+                .iter()
+                .any(|spawnable| ext.eq_ignore_ascii_case(spawnable))
+        })
+        .collect();
+    if pathext.is_none_or(|value| value.split(';').all(|ext| ext.trim().is_empty())) {
+        SPAWNABLE.into_iter().map(str::to_string).collect()
+    } else {
+        parsed
+    }
 }
 
 /// Outcome of one `run_with_timeout` call: whether the command succeeded,
@@ -241,5 +345,154 @@ mod tests {
     fn nonexistent_pid_is_not_alive() {
         // u32::MAX is not a valid pid on any real system.
         assert!(!is_pid_alive(u32::MAX));
+    }
+
+    /// Writes an empty file named `name` in `dir` and returns its path —
+    /// the `resolve_on_path` tests below fabricate a Windows-style `PATH`
+    /// entry (a `.cmd` shim next to nothing else, say) out of plain files,
+    /// which works on any OS because the resolver only checks existence.
+    fn touch(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, "").unwrap();
+        path
+    }
+
+    #[test]
+    fn resolve_on_path_finds_a_cmd_shim_for_a_bare_name() {
+        // The VS Code-on-Windows shape: `code` exists on `PATH` only as
+        // `code.cmd`, which a bare `Command::new("code")` can never spawn
+        // (std only omits the `.exe` extension). Lowercase `PATHEXT` here
+        // because the test runner's filesystem may be case-sensitive where
+        // a real Windows one is not.
+        let dir = tempfile::tempdir().unwrap();
+        let shim = touch(dir.path(), "code.cmd");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("code", &path_env, Some(".exe;.cmd")),
+            Some(shim)
+        );
+    }
+
+    #[test]
+    fn resolve_on_path_respects_pathext_order() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "code.exe");
+        let cmd = touch(dir.path(), "code.cmd");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("code", &path_env, Some(".exe;.cmd")),
+            Some(dir.path().join("code.exe"))
+        );
+        assert_eq!(
+            resolve_on_path("code", &path_env, Some(".cmd;.exe")),
+            Some(cmd)
+        );
+    }
+
+    #[test]
+    fn resolve_on_path_uses_the_default_pathext_when_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        // Uppercase, matching the built-in default's spelling.
+        let exe = touch(dir.path(), "tool.EXE");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(resolve_on_path("tool", &path_env, None), Some(exe.clone()));
+        assert_eq!(
+            resolve_on_path("tool", &path_env, Some("")),
+            Some(exe.clone())
+        );
+        assert_eq!(resolve_on_path("tool", &path_env, Some(";;")), Some(exe));
+    }
+
+    #[test]
+    fn resolve_on_path_normalizes_dotless_pathext_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = touch(dir.path(), "tool.exe");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("tool", &path_env, Some("exe;cmd")),
+            Some(exe)
+        );
+    }
+
+    #[test]
+    fn resolve_on_path_looks_up_a_name_with_an_extension_verbatim() {
+        let dir = tempfile::tempdir().unwrap();
+        let cmd = touch(dir.path(), "code.cmd");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("code.cmd", &path_env, Some(".EXE")),
+            Some(cmd)
+        );
+        assert_eq!(
+            resolve_on_path("code.exe", &path_env, Some(".EXE;.CMD")),
+            None
+        );
+    }
+
+    #[test]
+    fn resolve_on_path_searches_later_directories() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let exe = touch(second.path(), "later.exe");
+        let path_env = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(resolve_on_path("later", &path_env, Some(".exe")), Some(exe));
+    }
+
+    #[test]
+    fn resolve_on_path_is_directory_major() {
+        // Windows searches directory by directory: `code.cmd` in an early
+        // directory wins over `code.exe` in a later one, even though
+        // `.EXE` outranks `.CMD` within a single directory.
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let cmd = touch(first.path(), "code.cmd");
+        touch(second.path(), "code.exe");
+        let path_env = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("code", &path_env, Some(".exe;.cmd")),
+            Some(cmd)
+        );
+    }
+
+    #[test]
+    fn resolve_on_path_skips_extensions_createprocess_cannot_spawn() {
+        // A stock `PATHEXT` also lists `.VBS`, `.JS`, `.PY`, … — runnable
+        // through shell associations, but not from `Command::new`. They
+        // must not shadow a spawnable namesake in a later directory.
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        touch(first.path(), "tool.vbs");
+        let exe = touch(second.path(), "tool.exe");
+        let path_env = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(
+            resolve_on_path("tool", &path_env, Some(".vbs;.exe")),
+            Some(exe.clone())
+        );
+        // …and a `PATHEXT` naming only unspawnables resolves to nothing,
+        // rather than falling back to the default list.
+        assert_eq!(resolve_on_path("tool", &path_env, Some(".vbs;.js")), None);
+    }
+
+    #[test]
+    fn program_extension_edges() {
+        assert_eq!(program_extension("code"), None);
+        assert_eq!(program_extension(".code"), None);
+        assert_eq!(program_extension("code."), None);
+        assert_eq!(program_extension("code.cmd"), Some(".cmd"));
+    }
+
+    #[test]
+    fn resolve_on_path_never_claims_a_path_or_a_missing_program() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "code.cmd");
+        let path_env = std::env::join_paths([dir.path()]).unwrap();
+        // Already a path, not a bare name — the caller keeps it as-is.
+        assert_eq!(resolve_on_path("bin/code", &path_env, Some(".CMD")), None);
+        assert_eq!(resolve_on_path(r"bin\code", &path_env, Some(".CMD")), None);
+        assert_eq!(resolve_on_path("", &path_env, Some(".CMD")), None);
+        assert_eq!(
+            resolve_on_path("absent", &path_env, Some(".EXE;.CMD")),
+            None
+        );
     }
 }

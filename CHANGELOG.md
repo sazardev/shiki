@@ -6,6 +6,17 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **External editor on Windows now opens `.cmd`-shim editors — `code` (VS Code) with `E` works
+  again.** `std` only omits the `.exe` extension when spawning, so a bare `code` looked for
+  `code.exe` and never found VS Code's `code.cmd` shim (`notepad` worked only because
+  `notepad.exe` really exists). The editor command now resolves a bare program name through
+  `$PATH`/`$PATHEXT` before spawning, handing `std` the resolved path (which spawns batch files
+  itself, with the BatBadBut argument validation). The TUI also stopped swallowing the failure:
+  an editor that cannot be run or exits with an error now reports it on the status line instead
+  of `E` silently doing nothing (#132).
+
 ## [0.11.1] - 2026-12-06
 
 ### Added
