@@ -5637,7 +5637,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-cli"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5663,7 +5663,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-config"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "anyhow",
  "directories",
@@ -5675,7 +5675,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-core"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "age",
  "chrono",
@@ -5703,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-desktop"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "chrono",
  "git2",
@@ -5722,7 +5722,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-mcp"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5739,7 +5739,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-native-host"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5751,7 +5751,7 @@ dependencies = [
 
 [[package]]
 name = "shiki-tui"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "anyhow",
  "arboard",

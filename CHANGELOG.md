@@ -6,6 +6,8 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-15
+
 ### Fixed
 
 - **External editor on Windows now opens `.cmd`-shim editors — `code` (VS Code) with `E` works
@@ -16,6 +18,11 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
   itself, with the BatBadBut argument validation). The TUI also stopped swallowing the failure:
   an editor that cannot be run or exits with an error now reports it on the status line instead
   of `E` silently doing nothing (#132).
+
+### Changed
+
+- **Dependency updates:** `rmcp`/`rmcp-macros` aligned at 3.15.0, `comrak` 1.4.0 (carrying its
+  1.3.0 security fixes), `serde_json` 1.0.157, and `p521` 0.14.1 (patches RUSTSEC-2026-0662).
 
 ## [0.11.1] - 2026-12-06
 
