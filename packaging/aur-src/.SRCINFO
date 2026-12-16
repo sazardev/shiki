@@ -1,13 +1,13 @@
 pkgbase = shiki
 	pkgdesc = TUI note-taking app with a Yazi-inspired three-pane layout and git-backed notebooks
-	pkgver = 0.11.1
+	pkgver = 0.11.2
 	pkgrel = 1
 	url = https://github.com/sazardev/shiki
 	arch = x86_64
 	license = MIT
 	makedepends = cargo
 	conflicts = shiki-bin
-	source = shiki-0.11.1.tar.gz::https://github.com/sazardev/shiki/archive/refs/tags/v0.11.1.tar.gz
-	sha256sums = 3cc8bb7842257f4baffd2e430f1a3fb42b8647dc9f53550ee2ef5d3083f7d33c
+	source = shiki-0.11.2.tar.gz::https://github.com/sazardev/shiki/archive/refs/tags/v0.11.2.tar.gz
+	sha256sums = 4c6abfc7e63c7a2c4a5780c53418d4103a57fa51915b8adf825bb79d0b0115b3
 
 pkgname = shiki

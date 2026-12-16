@@ -1,6 +1,6 @@
 # Maintainer: Omar <https://github.com/sazardev>
 pkgname=shiki-bin
-pkgver=0.11.1
+pkgver=0.11.2
 pkgrel=1
 pkgdesc="TUI note-taking app with a Yazi-inspired three-pane layout and git-backed notebooks"
 arch=('x86_64')
@@ -9,7 +9,7 @@ license=('MIT')
 provides=('shiki')
 conflicts=('shiki')
 source=("https://github.com/sazardev/shiki/releases/download/v${pkgver}/shiki-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
-sha256sums=('bd382d3af75061e2cf76a3d38d741337445a5af38ac2a6552b7e3c983125902d')
+sha256sums=('18090502404bb30dd2af153a4f0bec1ca88bca662d0dbc1ac3ac803863e78775')
 
 package() {
   cd "shiki-v${pkgver}-x86_64-unknown-linux-gnu"
