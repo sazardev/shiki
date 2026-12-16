@@ -12,6 +12,22 @@
       <link>https://shiki.sazardev.stream/changelog.html</link>
     </image>
     <item>
+      <title>shiki v0.11.2</title>
+      <link>https://shiki.sazardev.stream/changelog/0.11.2.html</link>
+      <guid isPermaLink="true">https://shiki.sazardev.stream/changelog/0.11.2.html</guid>
+      <pubDate>Tue, 15 Dec 2026 00:00:00 +0000</pubDate>
+      <description>External editor on Windows now opens .cmd-shim editors — code (VS Code) with E works again. std only omits the .exe extension when spawning, so a bare code l…</description>
+      <content:encoded><![CDATA[<h4>Fixed</h4>
+<ul>
+<li><strong>External editor on Windows now opens <code>.cmd</code>-shim editors — <code>code</code> (VS Code) with <code>E</code> works again.</strong> <code>std</code> only omits the <code>.exe</code> extension when spawning, so a bare <code>code</code> looked for <code>code.exe</code> and never found VS Code&#x27;s <code>code.cmd</code> shim (<code>notepad</code> worked only because <code>notepad.exe</code> really exists). The editor command now resolves a bare program name through <code>$PATH</code>/<code>$PATHEXT</code> before spawning, handing <code>std</code> the resolved path (which spawns batch files itself, with the BatBadBut argument validation). The TUI also stopped swallowing the failure: an editor that cannot be run or exits with an error now reports it on the status line instead of <code>E</code> silently doing nothing (#132).</li>
+</ul>
+<h4>Changed</h4>
+<ul>
+<li><strong>Dependency updates:</strong> <code>rmcp</code>/<code>rmcp-macros</code> aligned at 3.15.0, <code>comrak</code> 1.4.0 (carrying its 1.3.0 security fixes), <code>serde_json</code> 1.0.157, and <code>p521</code> 0.14.1 (patches RUSTSEC-2026-0662).</li>
+</ul>]]></content:encoded>
+      <enclosure url="https://shiki.sazardev.stream/assets/og/0.11.2.png" type="image/png" />
+    </item>
+    <item>
       <title>shiki v0.11.1</title>
       <link>https://shiki.sazardev.stream/changelog/0.11.1.html</link>
       <guid isPermaLink="true">https://shiki.sazardev.stream/changelog/0.11.1.html</guid>
