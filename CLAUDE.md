@@ -828,8 +828,14 @@ checked before mode dispatch. External editing (`E`, or `i` when
 editor command travels with the path since it's resolved per-invocation (static configured editor
 for `E`, the cached `App.favorite_editor` for `i` — see below) — `run()` picks this up between draw
 calls to disable raw mode / leave the alternate screen, spawn the editor via
-`shiki_core::editor::command_for` (splits multi-word commands like `"code --wait"`), and restore
-the terminal. The theme picker (leader+`c`) live-previews by mutating `self.theme` as you move the
+`shiki_core::editor::command_for` (splits multi-word commands like `"code --wait"`; on Windows a
+bare program name is first resolved through `$PATH`/`$PATHEXT` via
+`shiki_core::process::resolve_on_path`, since `std` only omits `.exe` when spawning and would
+never find a `.cmd` shim like VS Code's `code.cmd` — #132), surfacing a spawn failure or
+non-zero editor exit as the status line through `suspend_and_edit`'s `ExternalEditOutcome`
+return rather than swallowing it (a spawn failure skips the reload/refresh — the file was
+never touched — while a non-zero exit still reloads, since the editor may have saved before
+failing), and restore the terminal. The theme picker (leader+`c`) live-previews by mutating `self.theme` as you move the
 cursor and only persists to `config.toml` on `Enter`; `Esc` reverts to
 `available_themes[theme_index]`.
 
