@@ -697,6 +697,11 @@ mod tests {
             .encrypt("---\ntitle: Journal\n---\n\nlinking [[Old Name]] here\n")
             .unwrap();
         std::fs::write(tmp.path().join("journal.md"), &encrypted).unwrap();
+        std::fs::write(
+            tmp.path().join(crate::crypto::CANARY_FILE),
+            crate::crypto::canary_blob(&crypto).unwrap(),
+        )
+        .unwrap();
         let nb =
             crate::Notebook::new("nb", tmp.path().to_path_buf()).with_crypto(Some(crypto.clone()));
         let linker = note(

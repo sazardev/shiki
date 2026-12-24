@@ -259,11 +259,18 @@ impl App {
         };
         let auto_push = self.config.sync_for(&nb.name).auto_push;
         let commit_prefix = self.config.git.commit_prefix.clone();
+        let encrypted = self.config.encrypt_for(&nb.name);
         let remote = self.config.git.remote.clone();
         let (nb_name, nb_path) = (nb.name.clone(), nb.path.clone());
         self.spawn_git_op(nb_name.clone(), move || {
-            let message =
-                Self::run_sync_blocking(&nb_path, &commit_prefix, false, auto_push, &remote);
+            let message = Self::run_sync_blocking(
+                &nb_path,
+                &commit_prefix,
+                encrypted,
+                false,
+                auto_push,
+                &remote,
+            );
             GitOpResult {
                 kind: GitOpKind::Sync { notebook: nb_name },
                 message,
@@ -273,7 +280,9 @@ impl App {
     }
 
     /// Commits (message auto-built from the diff, naming the actual files
-    /// when there are only a few, e.g. "shiki: added (First note.md)") and
+    /// when there are only a few, e.g. "shiki: added (First note.md)"; an
+    /// encrypted notebook gets a generic `"update"` instead so note names
+    /// don't leak into git history) and
     /// pushes if `force_push` is set or `auto_push` is on. Shared by manual
     /// `s` (`force_push: false` — respects the configured policy), manual
     /// `u` (`force_push: true` — always pushes right now regardless of
@@ -292,12 +301,12 @@ impl App {
     fn run_sync_blocking(
         nb_path: &std::path::Path,
         commit_prefix: &str,
+        encrypted: bool,
         force_push: bool,
         auto_push: bool,
         remote: &str,
     ) -> String {
-        let summary =
-            shiki_core::git::diff_summary(nb_path).unwrap_or_else(|_| "changes".to_string());
+        let summary = shiki_core::git::auto_commit_summary(nb_path, encrypted);
         let message = format!("{commit_prefix}{summary}");
         let mut parts = Vec::new();
         match shiki_core::git::commit_all(nb_path, &message) {
@@ -328,10 +337,12 @@ impl App {
             return;
         };
         let commit_prefix = self.config.git.commit_prefix.clone();
+        let encrypted = self.config.encrypt_for(&nb.name);
         let remote = self.config.git.remote.clone();
         let (nb_name, nb_path) = (nb.name.clone(), nb.path.clone());
         self.spawn_git_op(nb_name.clone(), move || {
-            let message = Self::run_sync_blocking(&nb_path, &commit_prefix, true, false, &remote);
+            let message =
+                Self::run_sync_blocking(&nb_path, &commit_prefix, encrypted, true, false, &remote);
             GitOpResult {
                 kind: GitOpKind::Sync {
                     notebook: nb_name.clone(),
@@ -372,12 +383,19 @@ impl App {
             return;
         };
         let commit_prefix = self.config.git.commit_prefix.clone();
+        let encrypted = self.config.encrypt_for(&nb.name);
         let remote = self.config.git.remote.clone();
         let auto_push = sync.auto_push;
         let (nb_name, nb_path) = (nb.name.clone(), nb.path.clone());
         self.spawn_git_op(nb_name.clone(), move || {
-            let message =
-                Self::run_sync_blocking(&nb_path, &commit_prefix, false, auto_push, &remote);
+            let message = Self::run_sync_blocking(
+                &nb_path,
+                &commit_prefix,
+                encrypted,
+                false,
+                auto_push,
+                &remote,
+            );
             GitOpResult {
                 kind: GitOpKind::Sync {
                     notebook: nb_name.clone(),

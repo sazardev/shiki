@@ -700,7 +700,7 @@ impl Shiki {
 
         let (committed, summary) = if config.git.auto_commit {
             let summary =
-                shiki_core::git::diff_summary(&nb.path).unwrap_or_else(|_| "changes".to_string());
+                shiki_core::git::auto_commit_summary(&nb.path, config.encrypt_for(&nb.name));
             let message = format!("{}{summary}", config.git.commit_prefix);
             let committed = shiki_core::git::commit_all(&nb.path, &message).map_err(tool_err)?;
             (Some(committed), Some(summary))
@@ -927,9 +927,10 @@ impl Shiki {
         }
         let nb = notebook::get_notebook(&self.store, &p.name).map_err(tool_err)?;
         let passphrase = passphrase_from_env("SHIKI_NEW_PASSPHRASE")?;
-        let crypto = shiki_core::crypto::NotebookCrypto::new(passphrase);
+        let crypto = shiki_core::crypto::NotebookCrypto::create(passphrase);
         let canary = shiki_core::crypto::canary_blob(&crypto).map_err(tool_err)?;
-        std::fs::write(nb.path.join(shiki_core::crypto::CANARY_FILE), canary).map_err(tool_err)?;
+        shiki_core::crypto::write_canary(&nb.path.join(shiki_core::crypto::CANARY_FILE), &canary)
+            .map_err(tool_err)?;
         let notes = nb.all_notes_recursive().map_err(tool_err)?;
         for note in &notes {
             note.save_with_crypto(Some(&crypto)).map_err(tool_err)?;
@@ -1016,7 +1017,7 @@ impl Shiki {
     }
 
     #[tool(
-        description = "Changes an encrypted notebook's passphrase without a plaintext gap. Old passphrase from SHIKI_PASSPHRASE, new one from SHIKI_NEW_PASSPHRASE."
+        description = "Changes an encrypted notebook's passphrase without a plaintext gap. Old passphrase from SHIKI_PASSPHRASE, new one from SHIKI_NEW_PASSPHRASE. Notebook-key notebooks only re-wrap the stored key in the canary (no note is rewritten); legacy notebooks re-encrypt every note."
     )]
     fn rekey_notebook(
         &self,
@@ -1059,21 +1060,30 @@ impl Shiki {
             }
         }
         let new_passphrase = passphrase_from_env("SHIKI_NEW_PASSPHRASE")?;
-        let new_crypto = shiki_core::crypto::NotebookCrypto::new(new_passphrase);
-        let nb_unlocked = nb.clone().with_crypto(Some(old_crypto));
-        let notes = nb_unlocked.all_notes_recursive().map_err(tool_err)?;
-        for note in &notes {
-            note.save_with_crypto(Some(&new_crypto)).map_err(tool_err)?;
-        }
-        let new_canary = shiki_core::crypto::canary_blob(&new_crypto).map_err(tool_err)?;
-        std::fs::write(&canary_path, new_canary).map_err(tool_err)?;
+        let note_count = if old_crypto.uses_notebook_key() {
+            // v2: only re-wrap the stored notebook key, no note is touched.
+            let new_crypto = old_crypto.rewrap(new_passphrase).map_err(tool_err)?;
+            let new_canary = shiki_core::crypto::canary_blob(&new_crypto).map_err(tool_err)?;
+            shiki_core::crypto::write_canary(&canary_path, &new_canary).map_err(tool_err)?;
+            0
+        } else {
+            let new_crypto = shiki_core::crypto::NotebookCrypto::new(new_passphrase);
+            let nb_unlocked = nb.clone().with_crypto(Some(old_crypto));
+            let notes = nb_unlocked.all_notes_recursive().map_err(tool_err)?;
+            for note in &notes {
+                note.save_with_crypto(Some(&new_crypto)).map_err(tool_err)?;
+            }
+            let new_canary = shiki_core::crypto::canary_blob(&new_crypto).map_err(tool_err)?;
+            shiki_core::crypto::write_canary(&canary_path, &new_canary).map_err(tool_err)?;
+            notes.len()
+        };
         let commit_warning = shiki_core::git::commit_all(&nb.path, "shiki: rekey passphrase")
             .err()
             .map(|e| e.to_string());
         Ok(serde_json::json!({
             "name": p.name,
             "rekeyed": true,
-            "note_count": notes.len(),
+            "note_count": note_count,
             "commit_warning": commit_warning,
         })
         .to_string())

@@ -560,7 +560,8 @@ shiki notebook rename <old> <new>
 shiki notebook delete <name> --yes  # permanently deletes the notebook and every note in it
 shiki notebook encrypt <name>       # enable encryption at rest (prompts for a passphrase, twice)
 shiki notebook decrypt <name>       # reverse it — decrypts every note back to plain text
-shiki notebook rekey <name>         # change the passphrase (verifies the old one, re-encrypts in place)
+shiki notebook upgrade <name>       # convert an old-format notebook to the fast notebook-key format
+shiki notebook rekey <name>         # change the passphrase (re-wraps the key; old format re-encrypts notes)
 shiki query 'where status = pending sort due asc'   # Dataview-style filter/sort over frontmatter
 shiki query 'where due < today' --count             # for status bars, like `shiki tasks --count`
 shiki query --saved due-soon                        # run a query saved under [queries] in config.toml
@@ -898,27 +899,55 @@ and it prompts for the passphrase interactively instead, same as `shiki new`.
 
 Any notebook can be encrypted independently — `leader+s` → NOTEBOOKS → drill into a notebook →
 `encrypted` field, or `shiki notebook encrypt <name>` from the CLI. Every note's full content
-(frontmatter + body) is encrypted as one [age](https://age-encryption.org)-armored blob using a
-passphrase (`age::scrypt` — symmetric, no keypair), so the file on disk is still plain ASCII text
-(`git diff`/`git log -p` don't flip to "binary files differ"), just unreadable without the
-passphrase. Note filenames stay in the clear — the one accepted metadata leak, since opaque
-filenames would need a bigger redesign.
+(frontmatter + body) is encrypted as one [age](https://age-encryption.org)-armored blob, so the file
+on disk is still plain ASCII text (`git diff`/`git log -p` don't flip to "binary files differ"),
+just unreadable without the passphrase.
 
-**There is exactly one passphrase per notebook — not one per machine, not one per person.** It's
-the actual encryption key (well, the input `age::scrypt` derives the real key from), the same way a
-password-protected ZIP file or a KeePass database has one password that opens it anywhere, on any
-machine. Shiki **never** stores or syncs this passphrase anywhere — not in `config.toml`, not in
-the git repo, not in any file. You are the only distribution mechanism: write it down in a password
-manager, remember it, whatever — just don't lose it. There is no recovery path if you do; nothing in
-shiki can decrypt a notebook without the exact passphrase that encrypted it.
+**Notebook-key format (v2).** A new encrypted notebook gets a random age post-quantum identity
+(ML-KEM-768 + X25519) stored inside its canary file (`.shiki-encryption`, itself an age
+passphrase blob wrapped by the passphrase), and every note is encrypted to that identity's public
+key. Unlocking runs `age::scrypt` once on the canary; reading or writing a note after that is a
+millisecond-scale public-key operation, so navigation no longer pays a key derivation per note.
+The passphrase is still the only thing the user remembers — the notebook key lives inside the
+canary, never as a file you manage. The trade-off: in this format **the canary is part of the
+key — keep it.** It is committed with the notes, so every clone has it; losing both it and its git
+history makes the notes unreadable even with the right passphrase.
+
+**Legacy format (v1).** Notebooks encrypted before notebook keys existed store each note as its
+own `age::scrypt` passphrase blob (one key derivation per read, seconds in a release build). They
+keep working unchanged; `shiki notebook upgrade <name>` converts one to the notebook-key format
+using the same passphrase. The new canary is written atomically before any note is re-encrypted,
+both formats can coexist during the conversion, and re-running `upgrade` finishes an interrupted
+one. `shiki notebook rekey <name>` changes the passphrase: on v2 it only re-wraps the notebook key
+in the canary (no note is rewritten), while on v1 it re-encrypts every note with the new
+passphrase. On v1 the canary is only a typo check; on v2 losing it loses the key.
+
+**Metadata and memory.** Note filenames and folder names stay in the clear in the git tree — the
+one accepted metadata leak, since opaque filenames would need a bigger redesign — and automatic
+commit messages for encrypted notebooks use a generic summary (`shiki: update`) instead of
+listing changed files, so note names don't leak into history either. Passphrases and the resolved
+notebook key are kept in zeroizing types in memory for the session only; `SHIKI_PASSPHRASE` /
+`SHIKI_NEW_PASSPHRASE` are process environment variables (visible to tools that can read the
+process environment), stripped from the external editors/ssh/publish commands shiki spawns, and
+prefer interactive prompts when a TTY is available.
+
+**There is exactly one passphrase per notebook — not one per machine, not one per person.** It
+unlocks the notebook's key (in v2, the wrapped identity in the canary; in v1, the notes
+themselves), the same way a password-protected ZIP file or a KeePass database has one password
+that opens it anywhere, on any machine. Shiki **never** stores or syncs this passphrase anywhere —
+not in `config.toml`, not in the git repo, not in any file. (In v2 the git repo does carry
+`.shiki-encryption`, the passphrase-wrapped notebook key; the passphrase itself is never in it.)
+You are the only distribution mechanism: write it down in a password manager, remember it,
+whatever — just don't lose it. There is no recovery path if you do; nothing in shiki can decrypt a
+notebook without the exact passphrase that encrypted or wrapped it.
 
 Walking through it end to end, encrypting `vault` with passphrase `1234567` on one machine and then
 opening the same repo on a second machine:
 
 1. **Machine A** (has the plaintext notebook): `shiki notebook encrypt vault` prompts for the
-   passphrase twice (typo protection), writes a small canary file (`.shiki-encryption`, itself
-   encrypted with that passphrase — exists purely to verify a passphrase attempt without risking a
-   real note) at the notebook's root, re-encrypts every existing note, flips
+   passphrase twice (typo protection), writes a small canary file (`.shiki-encryption`, a
+   passphrase-wrapped notebook key in v2 / a fixed passphrase blob in v1) at the notebook's root,
+   re-encrypts every existing note, flips
    `[notebooks.vault] encrypt = true` in **machine A's own** `config.toml`, and commits everything.
    You push as usual — what lands on GitHub/GitLab/wherever is ciphertext notes plus the encrypted
    canary. Nobody who can see the repo (including the hosting provider) can read the content
@@ -931,8 +960,9 @@ opening the same repo on a second machine:
    — it sniffs the *actual file content* for the age armor header, so it notices the encryption
    regardless of what machine B's config says, and asks: `Passphrase — unlock 'vault'`.
 4. You type the **same** `1234567` you used on machine A — not a different one, not "machine B's
-   own" passphrase. Shiki decrypts the canary with it; if it matches, every note in the notebook now
-   shows up decrypted in the UI, and machine B's `config.toml` also gets `encrypt = true` written
+   own" passphrase. Shiki decrypts the canary with it; if it matches, the notebook key is unlocked
+   and every note now shows up decrypted in the UI, and machine B's `config.toml` also gets
+   `encrypt = true` written
    into it (so a note you create or edit on machine B from now on encrypts too, instead of silently
    falling back to plain text because that one machine's config didn't know yet).
 5. Typing the wrong passphrase at step 4 fails the canary check with a clear error and nothing is
@@ -951,9 +981,11 @@ Practical consequences worth knowing:
   at all — a tree diff of two ciphertext blobs is meaningless noise, so it falls back to showing the
   decrypted full content instead, with a status message explaining why.
 - Changing the passphrase is `shiki notebook rekey <name>` — it verifies the old passphrase
-  against the canary, prompts for the new one twice, and re-encrypts every note in place without
-  ever writing plaintext to disk mid-operation (no `decrypt` + `encrypt` two-step needed). Every
-  other machine still holding the old ciphertext needs the new passphrase from that point on.
+  against the canary and sets the new one: on the notebook-key format this only re-wraps the
+  stored key (no note is touched), while on a legacy notebook it re-encrypts every note in place
+  (no `decrypt` + `encrypt` two-step needed). Upgrading a legacy notebook to the fast format is
+  `shiki notebook upgrade <name>` — same passphrase, safe to interrupt and re-run. Every other
+  machine needs the new passphrase after a `rekey`.
 
 ---
 
@@ -1404,7 +1436,7 @@ theme_icons = true
 # Encrypts every note at rest with a passphrase (prompted, never stored here
 # or anywhere else — see "Encryption at rest" above). No global default to
 # inherit from; this is opt-in per notebook, managed via `shiki notebook
-# encrypt/decrypt/rekey <name>` or Settings → NOTEBOOKS, not by hand-editing
+# encrypt/decrypt/upgrade/rekey <name>` or Settings → NOTEBOOKS, not by hand-editing
 # this.
 # encrypt = true
 # `hidden` is set automatically when "delete notebook" is answered with "just

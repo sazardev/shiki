@@ -2,10 +2,10 @@ use std::io::IsTerminal;
 
 use anyhow::{Context as _, Result};
 use shiki_config::Config;
-use shiki_core::crypto::{canary_blob, verify_canary, NotebookCrypto, CANARY_FILE};
+use shiki_core::crypto::{canary_blob, verify_canary, write_canary, NotebookCrypto, CANARY_FILE};
 use shiki_core::NotebookStore;
 
-/// Reads the *current* passphrase for `decrypt`/`rekey`'s first step
+/// Reads the *current* passphrase for `decrypt`/`rekey`/`upgrade`'s first step
 /// (verified against the canary): `SHIKI_PASSPHRASE` first — for
 /// non-interactive/scripted use — else an interactive hidden prompt, but
 /// only when stdin is actually a TTY; otherwise a clear error rather than
@@ -183,10 +183,10 @@ pub fn encrypt(store: &NotebookStore, config: &mut Config, name: &str) -> Result
         .with_context(|| format!("notebook '{name}' not found"))?;
 
     let passphrase = read_new_passphrase("Passphrase: ", "Confirm passphrase: ")?;
-    let crypto = NotebookCrypto::new(passphrase);
+    let crypto = NotebookCrypto::create(passphrase);
 
     let canary = canary_blob(&crypto)?;
-    std::fs::write(nb.path.join(CANARY_FILE), canary)
+    write_canary(&nb.path.join(CANARY_FILE), &canary)
         .with_context(|| format!("could not write {CANARY_FILE}"))?;
 
     let notes = nb
@@ -210,7 +210,8 @@ pub fn encrypt(store: &NotebookStore, config: &mut Config, name: &str) -> Result
 
     println!(
         "'{name}' is now encrypted ({} note{} re-encrypted) — remember this passphrase, \
-         it's never stored anywhere and there is no recovery if it's lost",
+         it's never stored anywhere and there is no recovery if it's lost; keep {CANARY_FILE} \
+         with the notes (it is part of the key)",
         notes.len(),
         if notes.len() == 1 { "" } else { "s" }
     );
@@ -271,9 +272,12 @@ pub fn decrypt(store: &NotebookStore, config: &mut Config, name: &str) -> Result
 
 /// Changes an encrypted notebook's passphrase in one step: verifies the old
 /// passphrase against the canary (wrong old passphrase fails before anything
-/// is touched), prompts for the new one twice, re-encrypts every note with
-/// the new passphrase, and rewrites the canary. Unlike the `decrypt` +
-/// `encrypt` two-step, the notes never sit unencrypted on disk in between.
+/// is touched), prompts for the new one twice, and updates the canary. In
+/// the notebook-key format (v2) this only re-wraps the notebook key under the
+/// new passphrase — no note is touched. In the legacy per-note format (v1)
+/// it re-encrypts every note with the new passphrase (use `upgrade` to
+/// convert to v2 without changing the passphrase). Unlike the `decrypt` +
+/// `encrypt` two-step, notes never sit unencrypted on disk in between.
 /// `config.toml` doesn't need touching — `encrypt = true` already holds; the
 /// passphrase was never stored anywhere, so the only thing that changes is
 /// what a future unlock must type.
@@ -299,8 +303,23 @@ pub fn rekey(store: &NotebookStore, config: &mut Config, name: &str) -> Result<(
     }
 
     let passphrase = read_new_passphrase("New passphrase: ", "Confirm new passphrase: ")?;
-    let new_crypto = NotebookCrypto::new(passphrase);
+    if old_crypto.uses_notebook_key() {
+        let new_crypto = old_crypto.rewrap(passphrase)?;
+        let new_canary = canary_blob(&new_crypto)?;
+        write_canary(&canary_path, &new_canary)
+            .with_context(|| format!("could not rewrite {CANARY_FILE}"))?;
 
+        if let Err(e) = shiki_core::git::commit_all(&nb.path, "shiki: rekey encryption") {
+            println!("warning: could not commit the change: {e}");
+        }
+        println!(
+            "'{name}' passphrase changed (the notebook key was re-wrapped, no note needed re-encrypting) \
+             — use the new passphrase from now on; any other machine still holding the old one needs it"
+        );
+        return Ok(());
+    }
+
+    let new_crypto = NotebookCrypto::new(passphrase);
     let old_unlocked = nb.clone().with_crypto(Some(old_crypto));
     let notes = old_unlocked
         .all_notes_recursive()
@@ -310,7 +329,8 @@ pub fn rekey(store: &NotebookStore, config: &mut Config, name: &str) -> Result<(
             .with_context(|| format!("could not re-encrypt '{}'", note.path.display()))?;
     }
 
-    std::fs::write(nb.path.join(CANARY_FILE), canary_blob(&new_crypto)?)
+    let new_canary = canary_blob(&new_crypto)?;
+    write_canary(&canary_path, &new_canary)
         .with_context(|| format!("could not rewrite {CANARY_FILE}"))?;
 
     if let Err(e) = shiki_core::git::commit_all(&nb.path, "shiki: rekey encryption") {
@@ -319,7 +339,71 @@ pub fn rekey(store: &NotebookStore, config: &mut Config, name: &str) -> Result<(
 
     println!(
         "'{name}' re-keyed ({} note{} re-encrypted) — use the new passphrase from now on; \
-         any other machine still holding the old one needs it",
+         any other machine still holding the old one needs it (`shiki notebook upgrade {name}` \
+         converts it to the fast notebook-key format)",
+        notes.len(),
+        if notes.len() == 1 { "" } else { "s" }
+    );
+    Ok(())
+}
+
+/// Converts an encrypted notebook from the legacy per-note-passphrase format
+/// to the notebook-key format (v2) without changing the passphrase. Safe to
+/// interrupt and re-run: the new canary is written atomically *before* any
+/// note is re-encrypted, and notes from both formats stay readable in a
+/// mixed notebook. Re-running on a notebook already in v2 reuses its existing
+/// key (so an interrupted conversion can finish) and is a no-op on the key
+/// itself.
+pub fn upgrade(store: &NotebookStore, config: &mut Config, name: &str) -> Result<()> {
+    if !config.encrypt_for(name) {
+        anyhow::bail!("'{name}' is not encrypted");
+    }
+    let nb = store
+        .get(name)
+        .with_context(|| format!("notebook '{name}' not found"))?;
+
+    let passphrase = read_current_passphrase("Passphrase: ")?;
+    let current = NotebookCrypto::new(passphrase);
+
+    let canary_path = nb.path.join(CANARY_FILE);
+    let canary = std::fs::read_to_string(&canary_path).with_context(|| {
+        format!("missing {CANARY_FILE} — was '{name}' really encrypted by shiki?")
+    })?;
+    match verify_canary(&current, &canary) {
+        Ok(true) => {}
+        Ok(false) => anyhow::bail!("canary file is corrupted, not just a wrong passphrase"),
+        Err(e) => anyhow::bail!("wrong passphrase: {e}"),
+    }
+
+    let nb_unlocked = nb.clone().with_crypto(Some(current.clone()));
+    let notes = nb_unlocked
+        .all_notes_recursive()
+        .context("could not read existing notes (before any were touched)")?;
+
+    let target = if current.uses_notebook_key() {
+        current
+    } else {
+        // Persist the new key in the canary before any note is encrypted to
+        // it: an interruption after this point leaves a mixed notebook that
+        // still opens with the passphrase (legacy notes) or the canary key,
+        // never notes encrypted to a key that only existed in memory.
+        let target = current.with_new_notebook_key();
+        let new_canary = canary_blob(&target)?;
+        write_canary(&canary_path, &new_canary)
+            .with_context(|| format!("could not rewrite {CANARY_FILE}"))?;
+        target
+    };
+    for note in &notes {
+        note.save_with_crypto(Some(&target))
+            .with_context(|| format!("could not re-encrypt '{}'", note.path.display()))?;
+    }
+
+    if let Err(e) = shiki_core::git::commit_all(&nb.path, "shiki: upgrade encryption") {
+        println!("warning: could not commit the change: {e}");
+    }
+    println!(
+        "'{name}' now uses the notebook-key format ({} note{} re-encrypted); future unlocks \
+         run scrypt once instead of once per note — keep {CANARY_FILE} with the notebook",
         notes.len(),
         if notes.len() == 1 { "" } else { "s" }
     );

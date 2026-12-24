@@ -595,10 +595,17 @@ enum NotebookAction {
     },
     /// Changes an encrypted notebook's passphrase without first decrypting
     /// to plain text in between: verifies the old passphrase against the
-    /// canary, re-encrypts every note with the new one, and rewrites the
+    /// canary, re-wraps the notebook key (or, on an old-format notebook,
+    /// re-encrypts every note with the new passphrase), and rewrites the
     /// canary. The `decrypt` + `encrypt` two-step also works, but this never
     /// leaves the notes unencrypted on disk mid-operation.
     Rekey {
+        name: String,
+    },
+    /// Converts an encrypted notebook from the legacy per-note-passphrase
+    /// format to the fast notebook-key format, keeping the same passphrase.
+    /// Safe to interrupt and re-run; existing notes stay readable either way.
+    Upgrade {
         name: String,
     },
 }
@@ -1162,6 +1169,9 @@ fn main() -> Result<()> {
             }
             NotebookAction::Rekey { name } => {
                 commands::notebook::rekey(&ctx.store, &mut ctx.config, &name)
+            }
+            NotebookAction::Upgrade { name } => {
+                commands::notebook::upgrade(&ctx.store, &mut ctx.config, &name)
             }
         },
         Some(Commands::Folder { action }) => match action {

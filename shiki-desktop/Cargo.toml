@@ -23,3 +23,6 @@ regex = { workspace = true }
 chrono = { workspace = true }
 git2 = { workspace = true }
 serde_yaml = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true

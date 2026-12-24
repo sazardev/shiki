@@ -42,10 +42,12 @@ pub struct AppState {
     /// opens (same spirit as `shiki doctor`: a broken config diagnoses, not
     /// crashes) — F0 surfaces this as a banner in the UI.
     pub load_error: Option<String>,
-    /// In-memory only: notebook name → passphrase for this session. Never
-    /// serialized, never logged, dropped on exit or when the app locks.
-    /// `security.rs` owns the accessors.
-    pub(crate) passphrases: Mutex<HashMap<String, String>>,
+    /// In-memory only: notebook name → unlocked crypto handle for this
+    /// session. Caching the resolved handle (not just the passphrase string)
+    /// means a v2 notebook runs scrypt once per session, not once per
+    /// command. Never serialized, never logged, dropped on exit or when the
+    /// app locks. `security.rs` owns the accessors.
+    pub(crate) unlocked: Mutex<HashMap<String, shiki_core::crypto::NotebookCrypto>>,
 }
 
 impl AppState {
@@ -55,7 +57,7 @@ impl AppState {
                 config: Mutex::new(config),
                 store: Mutex::new(store),
                 load_error: None,
-                passphrases: Mutex::new(HashMap::new()),
+                unlocked: Mutex::new(HashMap::new()),
             },
             Err(e) => Self {
                 config: Mutex::new(Config::default()),
@@ -63,7 +65,7 @@ impl AppState {
                     std::env::temp_dir().join("shiki-unavailable"),
                 )),
                 load_error: Some(e),
-                passphrases: Mutex::new(HashMap::new()),
+                unlocked: Mutex::new(HashMap::new()),
             },
         }
     }

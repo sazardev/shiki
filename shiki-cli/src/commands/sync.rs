@@ -10,11 +10,12 @@ pub fn run(store: &NotebookStore, notebook: &str, config: &Config) -> Result<()>
     if config.git.auto_commit {
         // Names the actual changed files in the commit message (falling
         // back to a bare "changes" only if the diff walk itself fails) —
-        // same `git::diff_summary` the TUI's `run_sync_blocking` already
-        // uses, so `shiki sync` and pressing `s` in the TUI produce the
-        // same git history instead of this command always writing a bare
-        // "{prefix}sync" regardless of what actually changed.
-        let summary = git::diff_summary(&nb.path).unwrap_or_else(|_| "changes".to_string());
+        // same `git::auto_commit_summary` the TUI's `run_sync_blocking`
+        // already uses, so `shiki sync` and pressing `s` in the TUI produce
+        // the same git history instead of this command always writing a bare
+        // "{prefix}sync" regardless of what actually changed. Encrypted
+        // notebooks get a generic "update" so note names stay out of history.
+        let summary = git::auto_commit_summary(&nb.path, config.encrypt_for(&nb.name));
         let message = format!("{}{summary}", config.git.commit_prefix);
         let committed = git::commit_all(&nb.path, &message)?;
         if committed {

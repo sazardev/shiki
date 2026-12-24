@@ -21,9 +21,22 @@ use crate::commands::AppState;
 
 fn get_notebook(state: &AppState, name: &str) -> Result<shiki_core::Notebook, String> {
     let nb = state.store().get(name).map_err(|e| e.to_string())?;
-    // Attach this session's passphrase (if the notebook was unlocked) so
-    // every note operation below transparently reads/writes plaintext.
+    // Attach this session's unlocked crypto (if any) so every note operation
+    // below transparently reads/writes plaintext.
     Ok(state.with_cached_crypto(nb))
+}
+
+/// Rejects a command that needs a locked encrypted notebook's plaintext:
+/// without cached crypto a reader fails on the armored bytes and a writer
+/// would overwrite ciphertext with plaintext.
+fn ensure_unlocked(state: &AppState, nb: &shiki_core::Notebook) -> Result<(), String> {
+    if state.config().encrypt_for(&nb.name) && nb.crypto.is_none() {
+        return Err(format!(
+            "notebook '{}' is locked \u{2014} unlock it with its passphrase first",
+            nb.name
+        ));
+    }
+    Ok(())
 }
 
 /// Every notebook with the session's crypto attached where available.
@@ -35,9 +48,7 @@ fn readable_notebooks(state: &AppState) -> Result<Vec<shiki_core::Notebook>, Str
     let all = state.store().list().map_err(|e| e.to_string())?;
     Ok(all
         .into_iter()
-        .filter(|nb| {
-            !state.config().encrypt_for(&nb.name) || state.cached_passphrase(&nb.name).is_some()
-        })
+        .filter(|nb| !state.config().encrypt_for(&nb.name) || state.is_unlocked(&nb.name))
         .map(|nb| state.with_cached_crypto(nb))
         .collect())
 }
@@ -76,21 +87,61 @@ fn note_info(note: &Note) -> NoteInfo {
     }
 }
 
+/// Every note in the notebook at any folder depth, newest date first (path
+/// breaks ties). The desktop NOTES panel has no folder drill-down, so a
+/// root-only listing left notebooks whose notes live in subfolders looking
+/// empty; this is the flat view the panel renders.
+fn note_listing(nb: &shiki_core::Notebook) -> Result<Vec<NoteInfo>, String> {
+    let mut notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
+    notes.sort_by(|a, b| {
+        b.frontmatter
+            .date
+            .cmp(&a.frontmatter.date)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    Ok(notes.iter().map(note_info).collect())
+}
+
 #[tauri::command(async)]
 pub fn list_notes(
     state: tauri::State<'_, AppState>,
     notebook: String,
 ) -> Result<Vec<NoteInfo>, String> {
     let nb = get_notebook(&state, &notebook)?;
-    let mut notes = nb.list_notes().map_err(|e| e.to_string())?;
-    notes.sort_by_key(|n| std::cmp::Reverse(n.frontmatter.date));
-    Ok(notes.iter().map(note_info).collect())
+    ensure_unlocked(&state, &nb)?;
+    note_listing(&nb)
 }
 
 #[derive(Debug, Serialize)]
 pub struct NoteContent {
     pub content: String,
     pub frontmatter: Frontmatter,
+}
+
+fn load_note_contents(nb: &shiki_core::Notebook, path: &str) -> Result<NoteContent, String> {
+    let note =
+        Note::from_file_in_notebook_with_crypto(&nb.path.join(path), &nb.name, nb.crypto.as_ref())
+            .map_err(|e| e.to_string())?;
+    Ok(NoteContent {
+        content: note.to_file_contents().map_err(|e| e.to_string())?,
+        frontmatter: note.frontmatter,
+    })
+}
+
+/// Writes the editor's full-file text back to disk, encrypting it when the
+/// notebook is encrypted (the raw `nb.crypto.is_some()` guard that used to
+/// live here blocked unlocked notebooks and would have written plaintext
+/// into a locked one if called).
+fn store_note_contents(
+    nb: &shiki_core::Notebook,
+    path: &str,
+    content: String,
+) -> Result<(), String> {
+    let contents = match nb.crypto.as_ref() {
+        Some(crypto) => crypto.encrypt(&content).map_err(|e| e.to_string())?,
+        None => content,
+    };
+    std::fs::write(nb.path.join(path), contents).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -100,15 +151,8 @@ pub fn read_note(
     path: String,
 ) -> Result<NoteContent, String> {
     let nb = get_notebook(&state, &notebook)?;
-    if nb.crypto.is_some() {
-        return Err("encrypted notebooks are not editable from the desktop app yet".into());
-    }
-    let note =
-        Note::from_file_in_notebook(&nb.path.join(&path), &nb.name).map_err(|e| e.to_string())?;
-    Ok(NoteContent {
-        content: note.to_file_contents().map_err(|e| e.to_string())?,
-        frontmatter: note.frontmatter,
-    })
+    ensure_unlocked(&state, &nb)?;
+    load_note_contents(&nb, &path)
 }
 
 #[tauri::command]
@@ -119,10 +163,8 @@ pub fn save_note(
     content: String,
 ) -> Result<(), String> {
     let nb = get_notebook(&state, &notebook)?;
-    if nb.crypto.is_some() {
-        return Err("encrypted notebooks are not editable from the desktop app yet".into());
-    }
-    std::fs::write(nb.path.join(&path), content).map_err(|e| e.to_string())
+    ensure_unlocked(&state, &nb)?;
+    store_note_contents(&nb, &path, content)
 }
 
 #[tauri::command]
@@ -134,6 +176,7 @@ pub fn create_note(
     folder: Option<String>,
 ) -> Result<NoteInfo, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let body = match template {
         Some(name) => {
             let dir = Config::default_templates_dir().map_err(|e| e.to_string())?;
@@ -163,6 +206,7 @@ pub fn rename_note(
     new_title: String,
 ) -> Result<(), String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     // `rename_note_at`/`delete_note_at` (unlike `delete_folder_at`) expect
     // an already-absolute path — passing the bare relative path here was a
     // real bug: it resolved (or failed to) relative to the process's CWD,
@@ -241,6 +285,8 @@ pub fn copy_note(
         return Err("destination notebook name is required".into());
     }
     let dest_nb = get_notebook(&state, dest_notebook_name)?;
+    ensure_unlocked(&state, &nb)?;
+    ensure_unlocked(&state, &dest_nb)?;
     let copied = nb
         .copy_note_to(&nb.path.join(&path), &dest_nb, Path::new(dest_relative))
         .map_err(|e| e.to_string())?;
@@ -268,6 +314,8 @@ pub fn move_note(
         return Err("destination notebook name is required".into());
     }
     let dest_nb = get_notebook(&state, dest_notebook_name)?;
+    ensure_unlocked(&state, &nb)?;
+    ensure_unlocked(&state, &dest_nb)?;
     let moved = nb
         .move_note_to(&nb.path.join(&path), &dest_nb, Path::new(dest_relative))
         .map_err(|e| e.to_string())?;
@@ -387,6 +435,7 @@ pub fn adopt_notebook_folder(
 #[tauri::command]
 pub fn daily_note(state: tauri::State<'_, AppState>, notebook: String) -> Result<NoteInfo, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let templates_dir = Config::default_templates_dir().map_err(|e| e.to_string())?;
     let template_name = state.config().general.daily_template.clone();
     let date = chrono::Local::now().date_naive();
@@ -412,11 +461,15 @@ pub fn search_notes(
     let mut engine = SearchEngine::new();
     let mut out = Vec::new();
     let notebooks: Vec<shiki_core::Notebook> = match notebook {
-        Some(name) => vec![get_notebook(&state, &name)?],
+        Some(name) => {
+            let nb = get_notebook(&state, &name)?;
+            ensure_unlocked(&state, &nb)?;
+            vec![nb]
+        }
         None => readable_notebooks(&state)?,
     };
     for nb in notebooks {
-        let notes = nb.list_notes().map_err(|e| e.to_string())?;
+        let notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
         for hit in engine.search(&query, &notes) {
             let note = &notes[hit.index];
             out.push(SearchResult {
@@ -449,8 +502,10 @@ pub fn render_note(
     path: String,
 ) -> Result<RenderedNote, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let note =
-        Note::from_file_in_notebook(&nb.path.join(&path), &nb.name).map_err(|e| e.to_string())?;
+        Note::from_file_in_notebook_with_crypto(&nb.path.join(&path), &nb.name, nb.crypto.as_ref())
+            .map_err(|e| e.to_string())?;
     let raw = note.to_file_contents().map_err(|e| e.to_string())?;
     let html = render_markdown(&raw, &nb.path);
     Ok(RenderedNote {
@@ -708,8 +763,8 @@ pub struct LinksInfo {
 }
 
 /// The selected note's outgoing wikilinks, backlinks, and unlinked
-/// mentions — scoped to the current notebook's root-level notes (matching
-/// what `list_notes` already shows in NOTES), not the TUI's full
+/// mentions — scoped to the current notebook's notes at any folder depth
+/// (matching what `list_notes` shows in NOTES), not the TUI's full
 /// cross-notebook fallback (`resolve_one_global`) — a smaller but honest
 /// subset rather than a half-built cross-notebook resolver.
 #[tauri::command(async)]
@@ -719,9 +774,11 @@ pub fn get_links(
     path: String,
 ) -> Result<LinksInfo, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let target =
-        Note::from_file_in_notebook(&nb.path.join(&path), &nb.name).map_err(|e| e.to_string())?;
-    let all = nb.list_notes().map_err(|e| e.to_string())?;
+        Note::from_file_in_notebook_with_crypto(&nb.path.join(&path), &nb.name, nb.crypto.as_ref())
+            .map_err(|e| e.to_string())?;
+    let all = nb.all_notes_recursive().map_err(|e| e.to_string())?;
 
     let outgoing = shiki_core::wikilinks::extract(&target.body)
         .into_iter()
@@ -819,6 +876,9 @@ pub fn open_external_editor(
     path: String,
 ) -> Result<(), String> {
     let nb = get_notebook(&state, &notebook)?;
+    if state.config().encrypt_for(&nb.name) {
+        return Err("external editor is not supported for encrypted notebooks yet — edit the note inside shiki instead".into());
+    }
     spawn_editor(&state.config().general.editor, &nb.path.join(&path))
 }
 
@@ -829,6 +889,9 @@ pub fn open_favorite_editor(
     path: String,
 ) -> Result<(), String> {
     let nb = get_notebook(&state, &notebook)?;
+    if state.config().encrypt_for(&nb.name) {
+        return Err("external editor is not supported for encrypted notebooks yet — edit the note inside shiki instead".into());
+    }
     let editor = shiki_core::editor::detect_favorite_editor()
         .unwrap_or_else(|| state.config().general.editor.clone());
     spawn_editor(&editor, &nb.path.join(&path))
@@ -872,16 +935,15 @@ pub struct TreeNote {
 }
 
 /// Every note in the notebook at any depth — the desktop equivalent of the
-/// TUI's tree view. NOTES itself only ever lists the current folder's root
-/// (there's no folder-drilling UI in the desktop app yet), so this is the
-/// one place a nested note becomes reachable at all without already
-/// knowing its path.
+/// TUI's tree view, kept as a folder-labeled jump list alongside the flat
+/// recursive NOTES panel.
 #[tauri::command(async)]
 pub fn notebook_tree(
     state: tauri::State<'_, AppState>,
     notebook: String,
 ) -> Result<Vec<TreeNote>, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let mut notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
     notes.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(notes
@@ -977,6 +1039,7 @@ pub fn export_notebook(
     format: String,
 ) -> Result<String, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let mut notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
     notes.sort_by(|a, b| {
         a.frontmatter
@@ -1015,6 +1078,7 @@ pub fn publish_notebook(
     notebook: String,
 ) -> Result<String, String> {
     let nb = get_notebook(&state, &notebook)?;
+    ensure_unlocked(&state, &nb)?;
     let mut notes = nb.all_notes_recursive().map_err(|e| e.to_string())?;
     notes.sort_by(|a, b| {
         a.frontmatter
@@ -1048,6 +1112,7 @@ pub fn set_notebook_remote(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shiki_core::NotebookStore;
 
     #[test]
     fn render_markdown_produces_html() {
@@ -1063,6 +1128,93 @@ mod tests {
         assert!(html.contains("disabled=\"\""));
     }
 
+    #[test]
+    fn note_listing_includes_notes_in_subfolders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nb = shiki_core::Notebook::new("vault", tmp.path().to_path_buf());
+        nb.create_note_in(Path::new(""), "Root Note", "root body")
+            .unwrap();
+        nb.create_note_in(Path::new("projects/2026"), "Nested Note", "nested body")
+            .unwrap();
+
+        let listed = note_listing(&nb).unwrap();
+        let titles: Vec<&str> = listed.iter().map(|n| n.title.as_str()).collect();
+        assert_eq!(
+            titles.len(),
+            2,
+            "listing should include nested notes: {titles:?}"
+        );
+        assert!(titles.contains(&"Root Note"));
+        assert!(titles.contains(&"Nested Note"));
+        let nested = listed.iter().find(|n| n.title == "Nested Note").unwrap();
+        assert!(nested.path.contains("projects"), "{}", nested.path);
+    }
+
+    #[test]
+    fn encrypted_note_round_trips_through_save_and_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let canary_crypto = shiki_core::crypto::NotebookCrypto::create("open sesame");
+        let canary = shiki_core::crypto::canary_blob(&canary_crypto).unwrap();
+        std::fs::write(tmp.path().join(shiki_core::crypto::CANARY_FILE), canary).unwrap();
+
+        let nb = shiki_core::Notebook::new("vault", tmp.path().to_path_buf())
+            .with_crypto(Some(canary_crypto.clone()));
+        let note = nb.create_note("Secret", "").unwrap();
+        let rel = note
+            .path
+            .strip_prefix(tmp.path())
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        store_note_contents(
+            &nb,
+            &rel,
+            "---\ntitle: Secret\ndate: 2026-12-24\nnotebook: vault\n---\n\nencrypted body".into(),
+        )
+        .unwrap();
+
+        let raw = std::fs::read_to_string(&note.path).unwrap();
+        assert!(shiki_core::crypto::looks_encrypted(&raw));
+        assert!(!raw.contains("encrypted body"));
+
+        // A fresh session only knows the passphrase; the saved canary
+        // resolves the notebook key lazily on the first read.
+        let fresh = shiki_core::Notebook::new("vault", tmp.path().to_path_buf())
+            .with_crypto(Some(shiki_core::crypto::NotebookCrypto::new("open sesame")));
+        let loaded = load_note_contents(&fresh, &rel).unwrap();
+        assert!(loaded.content.contains("encrypted body"));
+        assert_eq!(loaded.frontmatter.title, "Secret");
+    }
+
+    #[test]
+    fn ensure_unlocked_rejects_locked_encrypted_and_accepts_unlocked() {
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.notebooks
+            .entry("vault".to_string())
+            .or_default()
+            .encrypt = true;
+        let state = AppState {
+            config: Mutex::new(cfg),
+            store: Mutex::new(NotebookStore::new(tmp.path().to_path_buf())),
+            load_error: None,
+            unlocked: Mutex::new(HashMap::new()),
+        };
+        let locked = shiki_core::Notebook::new("vault", tmp.path().to_path_buf());
+        let err = ensure_unlocked(&state, &locked).unwrap_err();
+        assert!(err.contains("locked"), "{err}");
+
+        let unlocked_nb = locked.with_crypto(Some(shiki_core::crypto::NotebookCrypto::new("pw")));
+        assert!(ensure_unlocked(&state, &unlocked_nb).is_ok());
+
+        // A plaintext notebook passes even with no crypto attached.
+        let mut plain = shiki_core::Notebook::new("plain", tmp.path().to_path_buf());
+        plain.crypto = None;
+        assert!(ensure_unlocked(&state, &plain).is_ok());
+    }
     #[test]
     fn render_markdown_absolutizes_relative_images() {
         let html = render_markdown(

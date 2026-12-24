@@ -184,6 +184,12 @@ impl Notebook {
     /// note I/O should encrypt/decrypt with — see the struct's own doc
     /// comment for why this can't be resolved inside `shiki-core` itself.
     pub fn with_crypto(mut self, crypto: Option<crate::crypto::NotebookCrypto>) -> Self {
+        // Tell the crypto object where this notebook's canary lives, so it
+        // can learn the notebook's format (and pick up its notebook key) the
+        // first time that matters. Nothing is read or derived here.
+        if let Some(c) = &crypto {
+            c.attach_notebook(&self.path, &self.fs);
+        }
         self.crypto = crypto;
         self
     }
@@ -1452,6 +1458,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let crypto = crate::crypto::NotebookCrypto::new("correct horse battery staple");
         let nb = test_notebook(tmp.path(), "vault").with_crypto(Some(crypto.clone()));
+        std::fs::write(
+            nb.path.join(crate::crypto::CANARY_FILE),
+            crate::crypto::canary_blob(&crypto).unwrap(),
+        )
+        .unwrap();
 
         nb.create_note_in(Path::new(""), "Secret Plans", "top secret content")
             .unwrap();
@@ -1469,6 +1480,56 @@ mod tests {
         // The same notebook with no crypto attached can't read it.
         let locked = Notebook::new("vault", nb.path.clone());
         assert!(locked.list_dir(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn a_notebook_key_notebook_opens_with_just_the_passphrase() {
+        use crate::crypto::{canary_blob, NotebookCrypto, CANARY_FILE};
+        let tmp = tempfile::tempdir().unwrap();
+
+        // encrypting a notebook: fresh notebook key, notes + canary on disk
+        let creator = NotebookCrypto::create("correct horse battery staple");
+        let nb = test_notebook(tmp.path(), "vault").with_crypto(Some(creator.clone()));
+        nb.create_note_in(Path::new(""), "Secret Plans", "top secret content")
+            .unwrap();
+        std::fs::write(nb.path.join(CANARY_FILE), canary_blob(&creator).unwrap()).unwrap();
+
+        // a later session only knows the passphrase: attaching it is enough,
+        // the notebook key is picked up from the canary the first time a
+        // note needs it
+        let later = NotebookCrypto::new("correct horse battery staple");
+        let reopened = Notebook::new("vault", nb.path.clone()).with_crypto(Some(later.clone()));
+        let (_, notes) = reopened.list_dir(Path::new("")).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].body, "top secret content");
+        assert!(later.uses_notebook_key(), "clones share the resolved key");
+
+        // a wrong passphrase cannot resolve the key and cannot read anything
+        let wrong = NotebookCrypto::new("battery staple");
+        let intruder = Notebook::new("vault", nb.path.clone()).with_crypto(Some(wrong));
+        assert!(intruder.list_dir(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn saving_into_a_legacy_notebook_keeps_it_legacy() {
+        use crate::crypto::{canary_blob, NotebookCrypto, CANARY_FILE};
+        let tmp = tempfile::tempdir().unwrap();
+        let legacy = NotebookCrypto::new("open sesame");
+        let nb = test_notebook(tmp.path(), "old").with_crypto(Some(legacy.clone()));
+        std::fs::write(nb.path.join(CANARY_FILE), canary_blob(&legacy).unwrap()).unwrap();
+
+        // a later session adds a note; it must stay readable by the old
+        // format's rules (passphrase blob), not silently switch the notebook
+        let later = NotebookCrypto::new("open sesame");
+        let reopened = Notebook::new("old", nb.path.clone()).with_crypto(Some(later.clone()));
+        reopened
+            .create_note_in(Path::new(""), "Added Later", "body")
+            .unwrap();
+        assert!(!later.uses_notebook_key());
+        let raw = std::fs::read_to_string(nb.path.join("added-later.md")).unwrap();
+        assert!(crate::crypto::looks_encrypted(&raw));
+        let (_, notes) = reopened.list_dir(Path::new("")).unwrap();
+        assert_eq!(notes.len(), 1);
     }
 
     /// A tiny in-memory `FileStore` — exists purely to prove the injected-
@@ -1636,5 +1697,59 @@ mod tests {
         nb.delete_note_at(&note.path).unwrap();
         let (_, notes) = nb.list_dir(Path::new("")).unwrap();
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_upgrade_leaves_a_mixed_notebook_readable() {
+        use crate::crypto::{
+            canary_blob, verify_canary, write_canary, NotebookCrypto, CANARY_FILE,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let legacy = NotebookCrypto::new("same pass");
+        let nb = test_notebook(tmp.path(), "vault").with_crypto(Some(legacy.clone()));
+        let canary_path = nb.path.join(CANARY_FILE);
+        write_canary(&canary_path, &canary_blob(&legacy).unwrap()).unwrap();
+        nb.create_note_in(Path::new(""), "One", "first body")
+            .unwrap();
+        nb.create_note_in(Path::new(""), "Two", "second body")
+            .unwrap();
+
+        // Begin an upgrade: verify the legacy canary, read the notes, derive
+        // the fresh key, and persist its canary BEFORE converting any note.
+        let session = NotebookCrypto::new("same pass");
+        let old_canary = std::fs::read_to_string(&canary_path).unwrap();
+        assert!(verify_canary(&session, &old_canary).unwrap());
+        let unlocked = nb.clone().with_crypto(Some(session.clone()));
+        let notes = unlocked.all_notes_recursive().unwrap();
+        assert_eq!(notes.len(), 2);
+        let target = session.with_new_notebook_key();
+        write_canary(&canary_path, &canary_blob(&target).unwrap()).unwrap();
+        // Simulate a crash after converting only the first note.
+        notes[0].save_with_crypto(Some(&target)).unwrap();
+
+        // A fresh session that only knows the passphrase can read BOTH the
+        // converted (notebook-key) note and the still-legacy one.
+        let fresh = NotebookCrypto::new("same pass");
+        let reopened = Notebook::new("vault", nb.path.clone()).with_crypto(Some(fresh.clone()));
+        let (_, listed) = reopened.list_dir(Path::new("")).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(fresh.uses_notebook_key());
+        assert!(listed.iter().any(|n| n.body == "first body"));
+        assert!(listed.iter().any(|n| n.body == "second body"));
+
+        // Re-running the upgrade reuses the persisted key and finishes the
+        // remaining legacy note without issuing a new key.
+        let canary = std::fs::read_to_string(&canary_path).unwrap();
+        let resumed = NotebookCrypto::new("same pass");
+        assert!(verify_canary(&resumed, &canary).unwrap());
+        for note in &listed {
+            note.save_with_crypto(Some(&resumed)).unwrap();
+        }
+        let again = NotebookCrypto::new("same pass");
+        let reopened = Notebook::new("vault", nb.path.clone()).with_crypto(Some(again.clone()));
+        let (_, listed) = reopened.list_dir(Path::new("")).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().any(|n| n.body == "first body"));
+        assert!(listed.iter().any(|n| n.body == "second body"));
     }
 }

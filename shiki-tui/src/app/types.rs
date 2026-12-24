@@ -174,7 +174,7 @@ impl QuerySuggestion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PassphrasePurpose {
     /// Just need the passphrase to decrypt an already-encrypted notebook
-    /// for reading/writing this session — cached in `notebook_passphrases`
+    /// for reading/writing this session — cached in `notebook_crypto`
     /// once it proves correct.
     Unlock,
     /// Turning encryption on for a plaintext notebook — first of two

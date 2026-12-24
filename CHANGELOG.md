@@ -6,6 +6,47 @@ semver yet (pre-1.0), but version bumps are still meaningful and tracked here.
 
 ## [Unreleased]
 
+### Added
+
+- **`shiki notebook upgrade <name>`** converts an encrypted notebook from the legacy per-note
+  passphrase format to the notebook-key format using the same passphrase. It writes the new canary
+  atomically before re-encrypting notes, leaves a mixed notebook readable if interrupted, and is
+  safe to re-run (already-converted notes keep working under the same key).
+
+### Changed
+
+- **Encrypted notebooks no longer pay a full key derivation per note.** Every note used to be its
+  own `age` passphrase blob, and each blob carries its own scrypt salt, so opening a folder of
+  encrypted notes ran one scrypt (about 1.8 s in a release build) *per note* on the UI thread —
+  a 12-note folder took 22 s, every time. `shiki notebook encrypt` now writes a *notebook key*: a
+  random `age` post-quantum identity stored inside the canary (`.shiki-encryption`), wrapped by the
+  passphrase, with notes encrypted to its public key. The passphrase is derived once per session;
+  the same 12-note folder lists in about 14 ms after that. Existing notebooks keep working
+  unchanged in the old format; `shiki notebook upgrade <name>` converts one. The canary is now part
+  of the key in the new format, so keep it — it is committed with the notes. The TUI and desktop
+  keep the unlocked crypto object per notebook instead of re-creating it from the passphrase on
+  every call (#136).
+- **`shiki notebook rekey <name>` on the notebook-key format only re-wraps the stored key in the
+  canary** — no note is rewritten, so interrupting it cannot lose the key. Legacy notebooks keep the
+  old re-encrypt-with-new-passphrase behaviour until upgraded.
+- **Encrypted notebooks keep note names out of commit history and hold secrets in zeroizing memory
+  (#137).** Auto-generated commit messages for encrypted notebooks use a generic `shiki: update`
+  summary instead of listing changed files. Passphrases live in zeroizing `SecretString`s shared by
+  the session's `NotebookCrypto` handles, the resolved notebook-key canary plaintext is zeroized on
+  drop, and `SHIKI_PASSPHRASE`/`SHIKI_NEW_PASSPHRASE` are stripped from external editors, ssh and
+  publish child processes.
+
+### Fixed
+
+- **Desktop: notes in subfolders are listed, and unlocked encrypted notebooks can be read and
+  edited (#138).** `list_notes`/`search_notes`/links now walk the whole notebook recursively,
+  `read_note`/`save_note`/`render_note`/`get_links` use the unlocked notebook crypto (and encrypt
+  saves) instead of rejecting every encrypted notebook, and mutating/reading commands reject a
+  locked encrypted notebook instead of risking plaintext writes. The sidebar lock icon now shows
+  whether an encrypted notebook is unlocked for the session, the notes pane says when a notebook is
+  locked, and the external editor is blocked for encrypted notebooks until it can edit through the
+  crypto layer.
+
 ## [0.11.2] - 2026-12-15
 
 ### Fixed
