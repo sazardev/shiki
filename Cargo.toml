@@ -27,7 +27,7 @@ shiki-tui = { path = "shiki-tui", version = "0.11.2" }
 
 ratatui = "0.30"
 crossterm = "0.29"
-git2 = { version = "0.21", features = ["ssh", "https", "vendored-libgit2", "vendored-openssl"] }
+git2 = { version = "0.22", features = ["ssh", "https", "vendored-libgit2", "vendored-openssl"] }
 # `default-features = false`: neither current dependent needs comrak's
 # default `cli`/`syntect-onig` features (a whole CLI's own deps, and a C
 # regex engine that can't cross-compile to `wasm32-unknown-unknown` at all —
@@ -64,7 +64,7 @@ serde_yaml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 regex = "1"
-walkdir = "2"
+walkdir = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 pulldown-cmark = "0.13"
 anyhow = "1"
