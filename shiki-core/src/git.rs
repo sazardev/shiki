@@ -153,10 +153,10 @@ fn run_ssh_g(host: &str) -> Option<String> {
     if !crate::process::on_path("ssh") {
         return None;
     }
-    let output = std::process::Command::new("ssh")
-        .args(["-G", host])
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new("ssh");
+    cmd.args(["-G", host]);
+    crate::process::strip_passphrase_env(&mut cmd);
+    let output = cmd.output().ok()?;
     output
         .status
         .success()
@@ -461,6 +461,18 @@ pub fn diff_summary(path: &Path) -> Result<String> {
     } else {
         parts.join(", ")
     })
+}
+
+/// The automatic commit summary chosen by callers that commit a notebook's
+/// pending changes. A plaintext notebook names the changed files (or a
+/// count); an encrypted notebook uses a generic `"update"` so note and
+/// folder names do not leak into the git history, which is pushed to remotes.
+pub fn auto_commit_summary(path: &Path, encrypted: bool) -> String {
+    if encrypted {
+        "update".to_string()
+    } else {
+        diff_summary(path).unwrap_or_else(|_| "changes".to_string())
+    }
 }
 
 /// Pushes the current branch (whatever `HEAD` actually points at) to
@@ -1694,6 +1706,18 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(dir_b.join("two.md")).unwrap(),
             "two, edited by b\n"
+        );
+    }
+
+    #[test]
+    fn auto_commit_summary_hides_file_names_for_encrypted_notebooks() {
+        assert_eq!(
+            auto_commit_summary(std::path::Path::new("/does/not/exist"), true),
+            "update"
+        );
+        assert_eq!(
+            auto_commit_summary(std::path::Path::new("/does/not/exist"), false),
+            "changes"
         );
     }
 }

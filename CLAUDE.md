@@ -24,8 +24,8 @@ cargo test -p shiki-tui clicking_the_button_row   # single test by (substring of
 cargo audit                          # CI runs this too; ignore list is .cargo/audit.toml
 ```
 
-There are 554 tests: 252 in `shiki-core`, 33 in `shiki-config`, 211 in `shiki-tui`, 33 in
-`shiki-cli`, 19 in `shiki-mcp`, plus 1 in `shiki-native-host` and 5 in `shiki-desktop` —
+There are 599 tests: 286 in `shiki-core`, 33 in `shiki-config`, 213 in `shiki-tui`, 33 in
+`shiki-cli`, 19 in `shiki-mcp`, plus 1 in `shiki-native-host` and 14 in `shiki-desktop` —
 `cargo test --workspace` is green. They're all inline `#[cfg(test)]` modules inside
 the source files (no `tests/` dirs, no `#[ignore]`, no fixture setup), so the pattern set by
 `panel_drawer::tests` (`shiki-tui/src/panel_drawer.rs`) — covering `drawer_hit_at`'s mouse
@@ -393,9 +393,13 @@ Three more members sit outside that chain — all depend on `shiki-core`/`shiki-
   see the capture-daemon section below).
 - **`shiki-desktop`** — a Tauri 2 + Svelte desktop GUI (`shiki-desktop/ui/`, a separate Vite/npm
   frontend) wrapping the same note/notebook/git core. Encrypted notebooks are unlocked through
-  `shiki-desktop/src/security.rs`: the passphrase lives only in `AppState`'s in-memory cache (never
-  serialized to the webview, never logged), every note command resolves notebooks through
-  `get_notebook` so the crypto is attached, and an idle lock drops the cache. "Remember" uses
+  `shiki-desktop/src/security.rs`: the resolved `NotebookCrypto` handle lives only in `AppState`'s
+  in-memory cache (never serialized to the webview, never logged), every note command resolves
+  notebooks through `get_notebook` so the crypto is attached, and an idle lock drops the cache.
+  `notes.rs` uses crypto-aware load/save for reads, writes, links and rendering, and rejects
+  locked encrypted notebooks before any write (a raw `if nb.crypto.is_some()` guard previously
+  inverted this: it blocked unlocked notebooks and let a locked save write plaintext). NOTES lists
+  every note recursively (the panel is flat; nested notes used to be invisible). "Remember" uses
   libsecret's `secret-tool` CLI rather than a secret-service crate dependency (real WebAuthn
   passkeys aren't available to a WebKitGTK webview); the window ships a strict CSP and an
   asset-protocol scope narrowed to shiki's data dir plus registered notebook paths.
@@ -418,6 +422,19 @@ piece that stays CLI-only, since `shiki-mcp` never has a TTY to prompt on; it re
 `SHIKI_PASSPHRASE` directly instead, see `shiki-mcp/src/helpers.rs::get_and_unlock`). If you add a
 new note-listing/lookup operation to `shiki-cli`, check whether `shiki-mcp` needs the equivalent
 tool too, and put any genuinely shared logic in `shiki-core`, not in `shiki-cli/src/commands/`.
+
+**Encrypted notebooks have two on-disk formats distinguished by `.shiki-encryption`** (see
+`shiki-core/src/crypto.rs`): legacy v1 is one `age::scrypt` passphrase blob per note (slow, one
+key derivation per read); v2 stores a passphrase-wrapped random `age::pq` identity in the canary
+and encrypts each note to its public key, so unlocking runs scrypt once and each note operation is
+a millisecond-scale public-key decrypt. `shiki notebook encrypt` creates v2, `upgrade` converts v1
+(resumable, canary written before notes), and `rekey` only re-wraps the v2 key (v1 still
+re-encrypts notes). Mixed notes are valid mid-conversion; `Notebook::with_crypto` attaches the
+canary path and format resolution is lazy, but an attached missing/corrupt canary is an error
+(never a silent fallback to legacy writes). Auto commit summaries for encrypted notebooks are
+generic (`git::auto_commit_summary`) so filenames don't leak into history; `SHIKI_PASSPHRASE`/
+`SHIKI_NEW_PASSPHRASE` are stripped from spawned editors/ssh/publish processes; secrets live in
+`age::secrecy::SecretString`/`Zeroizing` where practical.
 
 **`shiki agent status`/`connect <client|--all>`/`disconnect` (`shiki_core::agent_connect`,
 `shiki-cli/src/commands/agent.rs`) auto-registers `shiki-mcp` with an agentic tool's own config —

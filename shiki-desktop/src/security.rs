@@ -1,12 +1,16 @@
-//! Security surface of the desktop app: the session's in-memory passphrase
-//! cache for encrypted notebooks, its unlock/lock commands, and the opt-in
-//! "remember in the OS keyring" convenience.
+//! Security surface of the desktop app: the session's in-memory unlocked
+//! crypto cache for encrypted notebooks, its unlock/lock commands, and the
+//! opt-in "remember in the OS keyring" convenience.
 //!
-//! The cache is the *only* place a passphrase lives in this process. It is
-//! never serialized to the webview, never written to the log file, and
-//! dropped when the app locks (idle timeout) or exits. `get_notebook` in
-//! `notes.rs` attaches it to every notebook handle a command resolves, so a
-//! single unlock covers all note operations for the rest of the session.
+//! The cache is the *only* place a notebook key lives in this process. The
+//! passphrase itself sits inside a zeroizing `age::secrecy::SecretString`
+//! and is never serialized to the webview, never written to the log file,
+//! and is dropped when the app locks (idle timeout) or exits. Storing the
+//! resolved `NotebookCrypto` (rather than a plain `String`) also means a
+//! v2 notebook derives its key once per unlock instead of once per command.
+//! `get_notebook` in `notes.rs` attaches it to every notebook handle a
+//! command resolves, so a single unlock covers all note operations for the
+//! rest of the session.
 //!
 //! "Remember" talks to the desktop keyring through libsecret's
 //! `secret-tool` CLI instead of pulling a whole D-Bus/secret-service crate
@@ -26,41 +30,46 @@ use shiki_core::crypto::{self, NotebookCrypto};
 use crate::commands::AppState;
 
 impl AppState {
-    /// The session passphrase for `notebook`, if it was unlocked.
-    pub fn cached_passphrase(&self, notebook: &str) -> Option<String> {
-        self.passphrases
-            .lock()
-            .unwrap()
-            .get(notebook)
-            .map(|p| p.to_string())
+    /// The session's unlocked crypto handle for `notebook`, if any.
+    pub fn cached_crypto(&self, notebook: &str) -> Option<NotebookCrypto> {
+        self.unlocked.lock().unwrap().get(notebook).cloned()
     }
 
-    pub fn remember_passphrase(&self, notebook: &str, passphrase: String) {
-        self.passphrases
+    /// True if `notebook` is unlocked for this session.
+    pub fn is_unlocked(&self, notebook: &str) -> bool {
+        self.unlocked.lock().unwrap().contains_key(notebook)
+    }
+
+    pub fn remember_crypto(&self, notebook: &str, crypto: NotebookCrypto) {
+        self.unlocked
             .lock()
             .unwrap()
-            .insert(notebook.to_string(), passphrase);
+            .insert(notebook.to_string(), crypto);
     }
 
     /// Returns whether there was anything to forget.
-    pub fn forget_passphrase(&self, notebook: &str) -> bool {
-        self.passphrases.lock().unwrap().remove(notebook).is_some()
+    pub fn forget_crypto(&self, notebook: &str) -> bool {
+        self.unlocked.lock().unwrap().remove(notebook).is_some()
     }
 
     /// Locks everything: returns how many notebooks were unlocked.
-    pub fn forget_all_passphrases(&self) -> usize {
-        let mut map = self.passphrases.lock().unwrap();
+    pub fn forget_all_crypto(&self) -> usize {
+        let mut map = self.unlocked.lock().unwrap();
         let count = map.len();
         map.clear();
         count
     }
 
-    /// Attaches the cached passphrase (if any) to a notebook handle. Every
+    pub fn unlocked_notebook_names(&self) -> Vec<String> {
+        self.unlocked.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// Attaches the cached crypto (if any) to a notebook handle. Every
     /// command that touches note content must resolve its notebook through
     /// this, or it would read ciphertext as if it were plaintext.
     pub fn with_cached_crypto(&self, nb: shiki_core::Notebook) -> shiki_core::Notebook {
-        match self.cached_passphrase(&nb.name) {
-            Some(passphrase) => nb.with_crypto(Some(NotebookCrypto::new(passphrase))),
+        match self.cached_crypto(&nb.name) {
+            Some(crypto) => nb.with_crypto(Some(crypto)),
             None => nb,
         }
     }
@@ -82,7 +91,7 @@ fn check_passphrase(crypto: &NotebookCrypto, canary: &str) -> Result<(), String>
 }
 
 /// Shared by the typed and keyring paths: verify against the canary, then
-/// keep the passphrase for this session.
+/// keep the resolved crypto handle for this session.
 fn unlock_with_passphrase(
     state: &AppState,
     notebook: &str,
@@ -100,9 +109,9 @@ fn unlock_with_passphrase(
             crypto::CANARY_FILE
         )
     })?;
-    let crypto = NotebookCrypto::new(passphrase.clone());
+    let crypto = NotebookCrypto::new(passphrase);
     check_passphrase(&crypto, &canary)?;
-    state.remember_passphrase(notebook, passphrase);
+    state.remember_crypto(notebook, crypto);
     Ok(())
 }
 
@@ -136,17 +145,17 @@ pub fn unlock_notebook_from_keyring(
 
 #[tauri::command]
 pub fn lock_notebook(state: tauri::State<'_, AppState>, notebook: String) -> bool {
-    state.forget_passphrase(&notebook)
+    state.forget_crypto(&notebook)
 }
 
 #[tauri::command]
 pub fn lock_all_notebooks(state: tauri::State<'_, AppState>) -> usize {
-    state.forget_all_passphrases()
+    state.forget_all_crypto()
 }
 
 #[tauri::command]
 pub fn unlocked_notebooks(state: tauri::State<'_, AppState>) -> Vec<String> {
-    state.passphrases.lock().unwrap().keys().cloned().collect()
+    state.unlocked_notebook_names()
 }
 
 #[tauri::command(async)]
@@ -184,6 +193,7 @@ fn secret_tool_run(args: &[&str], stdin: Option<&str>) -> Result<std::process::O
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    shiki_core::process::strip_passphrase_env(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(secret) = stdin {
         let mut pipe = child
@@ -256,28 +266,30 @@ mod tests {
                 std::env::temp_dir().join("shiki-security-test"),
             )),
             load_error: None,
-            passphrases: Mutex::new(HashMap::new()),
+            unlocked: Mutex::new(HashMap::new()),
         }
     }
 
     #[test]
-    fn passphrase_cache_round_trips_and_locks() {
+    fn crypto_cache_round_trips_and_locks() {
         let state = test_state();
-        assert!(state.cached_passphrase("work").is_none());
-        state.remember_passphrase("work", "s3cret".into());
-        assert_eq!(state.cached_passphrase("work").as_deref(), Some("s3cret"));
-        assert!(state.forget_passphrase("work"));
-        assert!(!state.forget_passphrase("work"));
-        assert!(state.cached_passphrase("work").is_none());
+        assert!(state.cached_crypto("work").is_none());
+        assert!(!state.is_unlocked("work"));
+        state.remember_crypto("work", NotebookCrypto::new("s3cret"));
+        assert!(state.is_unlocked("work"));
+        assert!(state.cached_crypto("work").is_some());
+        assert!(state.forget_crypto("work"));
+        assert!(!state.forget_crypto("work"));
+        assert!(state.cached_crypto("work").is_none());
     }
 
     #[test]
     fn lock_all_clears_every_notebook() {
         let state = test_state();
-        state.remember_passphrase("a", "1".into());
-        state.remember_passphrase("b", "2".into());
-        assert_eq!(state.forget_all_passphrases(), 2);
-        assert_eq!(state.forget_all_passphrases(), 0);
+        state.remember_crypto("a", NotebookCrypto::new("1"));
+        state.remember_crypto("b", NotebookCrypto::new("2"));
+        assert_eq!(state.forget_all_crypto(), 2);
+        assert_eq!(state.forget_all_crypto(), 0);
     }
 
     #[test]

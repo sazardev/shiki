@@ -643,12 +643,16 @@ pub struct App {
     /// `NotebookField::ThemeOverrides`'s apply-to-all action
     /// (Settings → NOTEBOOKS drill, `A`).
     pub(crate) pending_apply_theme_all: Option<String>,
-    /// Passphrases proven correct this session, keyed by notebook name —
-    /// **never persisted to disk**, cleared on every relaunch. This is the
-    /// whole reason encryption uses a passphrase instead of a stored
-    /// identity file: nothing here can leak from a config file or a
-    /// forgotten key file, at the cost of typing it in again next session.
-    pub(crate) notebook_passphrases: std::collections::HashMap<String, String>,
+    /// Unlocked crypto objects (passphrase proven correct, notebook format
+    /// resolved from its canary), keyed by notebook name — **never
+    /// persisted to disk**, cleared on every relaunch. Keeping the resolved
+    /// object, not just the passphrase, is what makes navigation fast: the
+    /// passphrase key derivation ran once, at unlock, and every later read
+    /// reuses its result. Nothing here can leak from a config file or a
+    /// forgotten key file, at the cost of typing the passphrase in again
+    /// next session.
+    pub(crate) notebook_crypto:
+        std::collections::HashMap<String, shiki_core::crypto::NotebookCrypto>,
     /// Which notebook a `PendingInput::NotebookPassphrase` prompt is for,
     /// and what the answer will be used for — see `PassphrasePurpose`.
     pub(crate) passphrase_prompt_notebook: Option<String>,
@@ -1134,7 +1138,7 @@ impl App {
             pending_rename_links: None,
             pending_abort_merge: None,
             pending_apply_theme_all: None,
-            notebook_passphrases: std::collections::HashMap::new(),
+            notebook_crypto: std::collections::HashMap::new(),
             passphrase_prompt_notebook: None,
             passphrase_purpose: None,
             passphrase_pending_first: None,

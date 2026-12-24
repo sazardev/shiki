@@ -147,14 +147,16 @@ pub fn publish(notes: &[Note], theme: &str, cache_dir: &Path, out: &Path) -> Res
         std::fs::create_dir_all(parent)?;
     }
 
-    let result = std::process::Command::new(&bin)
-        .arg("build")
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.arg("build")
         .arg("--source")
         .arg(tmp.path())
         .arg("--theme")
         .arg(theme)
         .arg("--out")
-        .arg(out)
+        .arg(out);
+    crate::process::strip_passphrase_env(&mut cmd);
+    let result = cmd
         .output()
         .map_err(|e| Error::Publish(format!("failed to run '{}': {e}", bin.display())))?;
 

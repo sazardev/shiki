@@ -1080,9 +1080,7 @@ impl App {
         if !self.config.encrypt_for(notebook_name) {
             return None;
         }
-        self.notebook_passphrases
-            .get(notebook_name)
-            .map(|p| shiki_core::crypto::NotebookCrypto::new(p.clone()))
+        self.notebook_crypto.get(notebook_name).cloned()
     }
     /// Opens a masked passphrase prompt for `notebook` — see
     /// `PassphrasePurpose` for what the answer will be used for.
@@ -1112,7 +1110,7 @@ impl App {
         if self.passphrase_prompt_notebook.as_deref() == Some(name.as_str()) {
             return;
         }
-        self.notebook_passphrases.remove(&name);
+        self.notebook_crypto.remove(&name);
         self.start_passphrase_prompt(name, PassphrasePurpose::Unlock);
     }
     /// Verifies the typed passphrase against the notebook's canary
@@ -1134,7 +1132,7 @@ impl App {
             self.set_status(format!("'{notebook}' no longer available"));
             return;
         };
-        let crypto = shiki_core::crypto::NotebookCrypto::new(passphrase.clone());
+        let crypto = shiki_core::crypto::NotebookCrypto::new(passphrase);
         let canary_path = nb.path.join(shiki_core::crypto::CANARY_FILE);
         let verified = match std::fs::read_to_string(&canary_path) {
             Ok(canary) => shiki_core::crypto::verify_canary(&crypto, &canary),
@@ -1147,8 +1145,10 @@ impl App {
         };
         match verified {
             Ok(true) => {
-                self.notebook_passphrases
-                    .insert(notebook.to_string(), passphrase);
+                // `verify_canary` resolved the notebook's format on this
+                // object (and loaded its key, for a notebook-key notebook),
+                // so keep the object itself, not just the passphrase.
+                self.notebook_crypto.insert(notebook.to_string(), crypto);
                 self.config
                     .notebooks
                     .entry(notebook.to_string())
@@ -1234,7 +1234,7 @@ impl App {
             self.set_status(format!("'{name}' no longer available"));
             return;
         };
-        let crypto = shiki_core::crypto::NotebookCrypto::new(passphrase.clone());
+        let crypto = shiki_core::crypto::NotebookCrypto::create(passphrase);
         let canary = match shiki_core::crypto::canary_blob(&crypto) {
             Ok(c) => c,
             Err(e) => {
@@ -1242,7 +1242,10 @@ impl App {
                 return;
             }
         };
-        if let Err(e) = std::fs::write(nb.path.join(shiki_core::crypto::CANARY_FILE), canary) {
+        if let Err(e) = shiki_core::crypto::write_canary(
+            &nb.path.join(shiki_core::crypto::CANARY_FILE),
+            &canary,
+        ) {
             self.set_status(format!("could not write canary file: {e}"));
             return;
         }
@@ -1268,8 +1271,7 @@ impl App {
             .or_default()
             .encrypt = true;
         self.save_config();
-        self.notebook_passphrases
-            .insert(name.to_string(), passphrase);
+        self.notebook_crypto.insert(name.to_string(), crypto);
         match shiki_core::git::commit_all(&nb.path, "shiki: enable encryption") {
             Ok(_) => self.set_status(format!(
                 "'{name}' is now encrypted ({} note{} re-encrypted)",
@@ -1330,7 +1332,7 @@ impl App {
         }
         self.prune_empty_notebook_override(name);
         self.save_config();
-        self.notebook_passphrases.remove(name);
+        self.notebook_crypto.remove(name);
         match shiki_core::git::commit_all(&nb.path, "shiki: disable encryption") {
             Ok(_) => self.set_status(format!(
                 "'{name}' is now decrypted ({} note{} restored to plain text)",

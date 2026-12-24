@@ -145,6 +145,7 @@ pub fn command_for(editor: &str, path: &std::path::Path) -> std::process::Comman
     let mut command = std::process::Command::new(program);
     command.args(parts);
     command.arg(path);
+    crate::process::strip_passphrase_env(&mut command);
     command
 }
 

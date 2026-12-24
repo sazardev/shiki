@@ -270,7 +270,14 @@ SHIKI_NEW_PASSPHRASE="…"      # new passphrase for encrypt/rekey</pre>
       <p style="max-width:70ch;">
         Set these in the environment the client launches the server with — for GUI clients that is
         often not your shell's environment, so check the client's own <code>env</code> block.
-        Without it, encrypted tools fail with a clear message instead of hanging.
+        Without it, encrypted tools fail with a clear message instead of hanging. Environment
+        variables are visible to anything that can read the process environment and are inherited by
+        children, and storing them in a GUI client's config writes the passphrase to that file;
+        prefer a secret mechanism the client offers where possible. Labels and filenames still stay
+        in the clear in git history (encrypted notebooks use generic commit messages). Legacy
+        per-note notebooks keep working but stay slow; convert one with
+        <code>shiki notebook upgrade &lt;name&gt;</code> from the CLI (the MCP server has no upgrade
+        tool; <code>rekey_notebook</code> preserves the existing format).
       </p>
     </div>
   </section>

@@ -1857,7 +1857,13 @@
                 }}
               >
                 <span class="name">{nb.name}</span>
-                {#if nb.encrypted}<span class="lock" title="encrypted">🔒</span>{/if}
+                {#if nb.encrypted}
+                  <span
+                    class="lock"
+                    title={isUnlocked(nb.name) ? "encrypted (unlocked this session)" : "encrypted (locked)"}
+                    >{isUnlocked(nb.name) ? "🔓" : "🔒"}</span
+                  >
+                {/if}
               </button>
             </li>
           {/each}
@@ -1944,7 +1950,13 @@
               {/if}
             </li>
           {:else}
-            <li class="empty">no notes{searchQuery ? ` matching "${searchQuery}"` : ""} — + note</li>
+            <li class="empty">
+              {#if activeLocked}
+                locked — unlock to view notes
+              {:else}
+                no notes{searchQuery ? ` matching "${searchQuery}"` : ""} — + note
+              {/if}
+            </li>
           {/each}
           {#if filteredNotes.length > visibleNotes.length}
             <li class="load-more" bind:this={loadMoreEl}>

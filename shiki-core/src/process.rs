@@ -7,6 +7,15 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Removes shiki's passphrase environment variables from a child process.
+/// External tools an editor, ssh or a publish binary never need them, and
+/// anything that can read the child's environment (or its descendants) would
+/// otherwise receive the notebook passphrase.
+pub fn strip_passphrase_env(cmd: &mut Command) {
+    cmd.env_remove("SHIKI_PASSPHRASE");
+    cmd.env_remove("SHIKI_NEW_PASSPHRASE");
+}
+
 /// Whether `bin` exists somewhere on `$PATH` — a plain lookup, deliberately
 /// not executing it (a `--version` probe could hang or have side effects for
 /// an arbitrary configured/external binary). Shared by `shiki doctor` and
@@ -297,6 +306,22 @@ mod tests {
     #[test]
     fn current_process_is_alive() {
         assert!(is_pid_alive(std::process::id()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strip_passphrase_env_removes_both_variables() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "printf '%s|%s' \"$SHIKI_PASSPHRASE\" \"$SHIKI_NEW_PASSPHRASE\"",
+        ])
+        .env("SHIKI_PASSPHRASE", "old-secret")
+        .env("SHIKI_NEW_PASSPHRASE", "new-secret");
+        strip_passphrase_env(&mut cmd);
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "|");
     }
 
     #[cfg(unix)]
