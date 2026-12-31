@@ -32,6 +32,6 @@ serde_yaml.workspace = true
 rpassword.workspace = true
 regex.workspace = true
 arboard.workspace = true
-walkdir = "2"
+walkdir = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tempfile.workspace = true
